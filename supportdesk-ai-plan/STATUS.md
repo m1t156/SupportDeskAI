@@ -6,7 +6,7 @@ Ngày tạo: 01/12/2026. Bộ tài liệu đã được soạn; ứng dụng ch�
 |---|---|---|---|
 | M0 Setup | DONE | e447986 (fix migration encoding + STATUS) | Build/lint/typecheck/unit/clean-install/migrate/DB+Redis readiness PASS |
 | M1 Core Desk | DONE | main (M1 Core Desk) | Retest PASS (15 unit/contract + 12 DB integration + build + user manual walkthrough); xem `docs/qa/test-summary.md` |
-| M2 Review workflow | TODO | — | — |
+| M2 Review workflow | DONE | main (M2 Review Workflow) | 19 unit + 19 real-DB integration + live proxy E2E PASS; Chrome MCP live DOM check BLOCKED (ghi nhận trong `docs/qa/test-summary.md`) |
 | M3 Knowledge + mock | TODO | — | — |
 | M4 Live AI + eval | TODO | — | Cần chọn provider và cấu hình secret/budget |
 | M5 Portfolio release | TODO | — | — |
@@ -74,3 +74,28 @@ Sau mỗi milestone thêm: ngày; commit; phạm vi; test đã chạy; actual re
   - `npm run db:reset`: PASS (`21` symbolic codes mapped).
 - **Evidence QA:** [docs/qa/test-summary.md](../../docs/qa/test-summary.md) (`26/26` cases trong scope đầy đủ M1 PASS; `TC-007` và phần prompt của `TC-021` cùng `TC-029..TC-066` ghi `NOT_RUN` cho M2–M5), [TEST_EXECUTION.md](../../docs/qa/test-runs/RUN-2026-12-01-M1/TEST_EXECUTION.md).
 - **Việc tiếp theo:** Chuyển sang **M2 (Review workflow: manual draft, revision, approval hash, stale context, idempotent send, audit)**.
+
+### 2026-12-01 — M2 Review Workflow (Draft, Approval Hash, Stale Context, Idempotent Send, Audit)
+- **Phạm vi:** `packages/contracts` M2 schemas (1–4.000 Unicode code points), `packages/domain/src/drafts.ts` (SHA-256 approval hash + dynamic `computeDraftStaleness`), `packages/db/src/draft-repository.ts` (`createManualDraft`, `editDraft` tăng revision & xóa approval, `approveDraft`, `sendDraft` idempotent + `SELECT ... FOR UPDATE` + `outboundDraftId` unique + `IdempotencyRecord` unique, `listAuditEvents`), Express routes (`/tickets/:id/drafts`, `/drafts/:id`, `/drafts/:id/approve`, `/drafts/:id/send`, `/audit-events`), Web UI (`Draft` editor/approve/gửi mô phỏng ở `/tickets/[id]` và trang `/audit`), checklist 2 tab (`docs/qa/checklists/M2_TWO_TAB_CONCURRENCY_CHECKLIST.md`). Không gửi email thật.
+- **Defect đã phát hiện & sửa trong quá trình test:**
+  1. Hai file integration test chạy song song cùng reset 1 DB test gây lỗi `Order_pkey` -> sửa `"test:integration"` dùng `--no-file-parallelism`.
+  2. Hai request gửi đồng thời cùng `Idempotency-Key` trên 1 draft khiến request thứ 2 nhận `409 ALREADY_SENT` thay vì replay `201` do đọc `IdempotencyRecord` trước khi request đầu commit -> thêm `SELECT ... FOR UPDATE` trên hàng `Draft` đầu transaction để tuần tự hóa sạch trước khi kiểm tra `IdempotencyRecord`.
+- **Lệnh retest & kết quả thực:**
+  - `npm run lint`: PASS (`0` errors, `0` warnings).
+  - `npm run typecheck`: PASS (7 workspaces).
+  - `npm test`: PASS (`4` files, `19/19` tests).
+  - `npm run test:integration`: PASS (`3` files, `19/19` tests trên PostgreSQL 17 + Redis thật — chứng minh sửa sau duyệt chặn gửi `409`, same-key replay sau context advance, same-key different-payload `409 IDEMPOTENCY_CONFLICT`, two-key concurrent race chỉ tạo `1` outbound + `409 ALREADY_SENT`, same-key concurrent race replay `201` với `1` outbound, audit trail & workspace isolation).
+  - `npm run build`: PASS (`packages/*`, `api`, `worker`, `web`).
+  - `npm run db:reset`: PASS (`21` symbolic codes mapped).
+- **Việc tiếp theo:** User chạy checklist 2 tab (`docs/qa/checklists/M2_TWO_TAB_CONCURRENCY_CHECKLIST.md`) và khởi chạy API/Web nếu cần test tay; khi xác nhận đạt mới chốt M2 `DONE` và chuyển sang **M3**.
+
+### 2026-12-01 — M2 QA Verification & Chốt cổng (RUN-2026-12-01-M2)
+- **Phạm vi:** Chạy lại kiểm thử tự động + Live Next.js proxy E2E (`http://localhost:3000` -> `http://localhost:4000`) và thử chạy kiểm thử trình duyệt Chrome qua `chrome_devtools` MCP.
+- **Kết quả thực:**
+  - `npm test`: PASS (`4` files, `19/19`).
+  - `npm run test:integration`: PASS (`3` files, `19/19` trên PostgreSQL 17 + Redis thật).
+  - Live HTTP Proxy E2E (`http://localhost:3000`): PASS (SSR `200` cho `/login`, `/tickets`, `/tickets/[id]`, `/audit`; full flow login → claim → draft → edit-after-approve → `409` → approve → send `201` → replay → `/audit-events`).
+  - Chrome DevTools MCP browser test: **BLOCKED** (`DevToolsActivePort` missing — Chrome remote debugging chưa bật; Playwright Chromium sẽ cài & chạy từ M5).
+  - `npm run db:reset`: PASS (`21` symbolic codes).
+- **Evidence QA:** [docs/qa/test-summary.md](../../docs/qa/test-summary.md) (`36/36` cases trong scope M1+M2 PASS; `30` cases M3–M5 `NOT_RUN`), [RUN-2026-12-01-M2/TEST_EXECUTION.md](../../docs/qa/test-runs/RUN-2026-12-01-M2/TEST_EXECUTION.md).
+- **Việc tiếp theo:** Sẵn sàng chuyển sang **M3 (Knowledge ingestion txt/md/PDF, DocumentVersion, chunks, outbox worker, mock AI)** — hoặc đẩy commit M2 lên GitHub nếu muốn kiểm tra CI trước.

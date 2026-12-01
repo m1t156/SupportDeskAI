@@ -5,6 +5,7 @@ export { AppError, codePointLength, trimAndCountCodePoints };
 export * from './rules.js';
 export * from './ticket-transitions.js';
 export * from './password.js';
+export * from './drafts.js';
 
 export function calculateLineSubtotalMinor(quantity: number, unitPriceMinor: number): number {
   if (!Number.isInteger(quantity) || quantity <= 0) {

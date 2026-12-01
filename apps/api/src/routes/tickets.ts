@@ -1,5 +1,4 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
-import { z } from 'zod';
 import {
   ClaimTicketInputSchema,
   CloseTicketInputSchema,
@@ -12,33 +11,7 @@ import {
 } from '@supportdesk/contracts';
 import type { TicketRepository } from '@supportdesk/db';
 import { AppError, type Clock } from '@supportdesk/domain';
-
-const UuidParamSchema = z.string().uuid();
-
-function parseUuidParam(raw: unknown, label: string): string {
-  const parsed = UuidParamSchema.safeParse(raw);
-  if (!parsed.success) {
-    throw new AppError({
-      statusCode: 422,
-      code: 'VALIDATION_ERROR',
-      message: `Invalid ${label} id.`,
-    });
-  }
-  return parsed.data;
-}
-
-function parseBody<T>(schema: z.ZodType<T>, raw: unknown): T {
-  const parsed = schema.safeParse(raw ?? {});
-  if (!parsed.success) {
-    throw new AppError({
-      statusCode: 422,
-      code: 'VALIDATION_ERROR',
-      message: 'Validation failed.',
-      fieldErrors: parsed.error.flatten().fieldErrors as Record<string, string[]>,
-    });
-  }
-  return parsed.data;
-}
+import { parseBody, parseUuidParam } from '../http-validation.js';
 
 export function createDeskRouter(deps: {
   ticketRepo: TicketRepository;

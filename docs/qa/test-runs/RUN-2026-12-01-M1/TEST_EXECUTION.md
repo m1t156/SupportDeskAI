@@ -44,3 +44,4 @@
 
 - Trong quá trình kiểm thử thủ công ban đầu của user, phát hiện lệch mật khẩu do DB được seed trước khi cập nhật `DEMO_SEED_PASSWORD` trong `.env`; đã chạy `npm run db:reset`, restart API server và bổ sung nút chọn nhanh email tài khoản demo (không lộ mật khẩu) trên `/login`.
 - Toàn bộ retest tự động sau thay đổi cuối (`npm run lint`, `npm run typecheck`, `npm test`, `npm run test:integration`, `npm run build`, `npm run db:reset`) đều chạy sạch với `0` retry và `0` flakiness.
+

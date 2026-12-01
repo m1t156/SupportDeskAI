@@ -28,6 +28,7 @@ import {
   nextStatusOnReassign,
 } from '@supportdesk/domain';
 import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
+import { mapDraftDto } from './draft-repository.js';
 
 interface TicketCursorPayload {
   updatedAt: string;
@@ -245,9 +246,14 @@ export class TicketRepository {
         customer: true,
         assignee: { select: { id: true, displayName: true, email: true } },
         order: { include: { items: true } },
+        workspace: { select: { kbRevision: true } },
         messages: {
           include: { author: { select: { displayName: true } } },
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        },
+        drafts: {
+          include: { approvedBy: { select: { displayName: true } } },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         },
       },
     });
@@ -265,6 +271,12 @@ export class TicketRepository {
       order: t.order ? { status: t.order.status, deliveredAt: t.order.deliveredAt } : null,
       firstIssueReportedAt: t.firstIssueReportedAt,
     });
+    const currentDraftContext = {
+      ticketStatus: t.status,
+      ticketVersion: t.version,
+      kbRevision: t.workspace.kbRevision,
+      orderVersion: t.order?.version ?? null,
+    };
 
     return {
       id: t.id,
@@ -298,6 +310,7 @@ export class TicketRepository {
         receivedAt: m.receivedAt.toISOString(),
         createdAt: m.createdAt.toISOString(),
       })),
+      drafts: t.drafts.map((d) => mapDraftDto(d, currentDraftContext)),
     };
   }
 

@@ -232,6 +232,87 @@ export const CloseTicketInputSchema = z
   .strict();
 export type CloseTicketInput = z.infer<typeof CloseTicketInputSchema>;
 
+// --- M2 Draft, Approval, Idempotent Send & Audit Contracts ---
+
+export const CreateDraftInputSchema = z
+  .object({
+    expectedVersion: z.number().int().positive(),
+    text: trimmedCodePointString(1, 4000, 'Draft text'),
+    origin: z.literal('MANUAL').default('MANUAL'),
+  })
+  .strict();
+export type CreateDraftInput = z.infer<typeof CreateDraftInputSchema>;
+
+export const UpdateDraftInputSchema = z
+  .object({
+    expectedRevision: z.number().int().positive(),
+    text: trimmedCodePointString(1, 4000, 'Draft text'),
+  })
+  .strict();
+export type UpdateDraftInput = z.infer<typeof UpdateDraftInputSchema>;
+
+export const ApproveDraftInputSchema = z
+  .object({
+    expectedRevision: z.number().int().positive(),
+  })
+  .strict();
+export type ApproveDraftInput = z.infer<typeof ApproveDraftInputSchema>;
+
+export const SendDraftInputSchema = z
+  .object({
+    expectedRevision: z.number().int().positive(),
+  })
+  .strict();
+export type SendDraftInput = z.infer<typeof SendDraftInputSchema>;
+
+export const ListAuditEventsQuerySchema = z.object({
+  entityId: z.string().min(1).max(128).optional(),
+  cursor: z.string().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+export type ListAuditEventsQuery = z.infer<typeof ListAuditEventsQuerySchema>;
+
+export interface DraftDto {
+  id: string;
+  ticketId: string;
+  runId: string | null;
+  origin: DraftOrigin;
+  text: string;
+  revision: number;
+  state: DraftState;
+  ticketVersion: number;
+  kbRevision: number;
+  orderVersion: number | null;
+  approvalHash: string | null;
+  approvedById: string | null;
+  approvedByName: string | null;
+  approvedAt: string | null;
+  approvedRevision: number | null;
+  isStale: boolean;
+  staleReasons: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SendDraftResponseDto {
+  draft: DraftDto;
+  outboundMessage: MessageDto;
+  ticketVersion: number;
+  ticketStatus: TicketStatus;
+}
+
+export interface AuditEventDto {
+  id: string;
+  actorId: string | null;
+  actorType: 'USER' | 'SYSTEM';
+  action: string;
+  entityType: string;
+  entityId: string;
+  requestId: string;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+}
+
 export const PolicyEligibilitySchema = z.enum([
   'WITHIN_WINDOW',
   'OUTSIDE_WINDOW',
@@ -315,6 +396,7 @@ export interface TicketDetailDto extends TicketSummaryDto {
   order: OrderDetailDto | null;
   ruleEvaluation: RuleEvaluationDto;
   messages: MessageDto[];
+  drafts: DraftDto[];
 }
 
 // --- AI Output Contracts (M3/M4) ---

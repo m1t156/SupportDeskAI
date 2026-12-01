@@ -1,7 +1,12 @@
 import crypto from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import type { HealthLive, HealthReady } from '@supportdesk/contracts';
-import { AuthRepository, TicketRepository, type PrismaClient } from '@supportdesk/db';
+import {
+  AuthRepository,
+  DraftRepository,
+  TicketRepository,
+  type PrismaClient,
+} from '@supportdesk/db';
 import { AppError, systemClock, type Clock } from '@supportdesk/domain';
 import { InMemoryLoginRateLimiter } from './rate-limit.js';
 import {
@@ -10,6 +15,7 @@ import {
   createMeHandler,
   type AuthConfig,
 } from './routes/auth.js';
+import { createDraftsRouter } from './routes/drafts.js';
 import { createDeskRouter } from './routes/tickets.js';
 
 export interface ReadinessDeps {
@@ -40,7 +46,10 @@ export function createApp(deps: CreateAppOptions) {
     if (origin && allowedOrigins.includes(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Access-Control-Allow-Credentials', 'true');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-CSRF-Token, X-Request-Id');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Content-Type, X-CSRF-Token, X-Request-Id, Idempotency-Key',
+      );
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
       res.setHeader('Vary', 'Origin');
     }
@@ -123,6 +132,7 @@ export function createApp(deps: CreateAppOptions) {
 
     const authRepo = new AuthRepository(deps.prisma);
     const ticketRepo = new TicketRepository(deps.prisma);
+    const draftRepo = new DraftRepository(deps.prisma);
     const { requireAuth, requireCsrf } = createAuthMiddleware(authRepo, authConfig, clock);
 
     app.use(
@@ -141,6 +151,15 @@ export function createApp(deps: CreateAppOptions) {
       '/api/v1',
       createDeskRouter({
         ticketRepo,
+        clock,
+        requireAuth,
+        requireCsrf,
+      }),
+    );
+    app.use(
+      '/api/v1',
+      createDraftsRouter({
+        draftRepo,
         clock,
         requireAuth,
         requireCsrf,

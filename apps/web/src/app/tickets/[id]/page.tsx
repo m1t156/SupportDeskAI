@@ -3,11 +3,14 @@
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import type {
-  MeDto,
-  OrderDetailDto,
-  TicketDetailDto,
-  WorkspaceMemberDto,
+import {
+  codePointLength,
+  type DraftDto,
+  type MeDto,
+  type OrderDetailDto,
+  type SendDraftResponseDto,
+  type TicketDetailDto,
+  type WorkspaceMemberDto,
 } from '@supportdesk/contracts';
 import { AppHeader } from '../../../components/AppHeader';
 import { ErrorBanner } from '../../../components/ErrorBanner';
@@ -43,6 +46,11 @@ export default function TicketDetailPage() {
   const [msgBody, setMsgBody] = useState('');
   const [resolveReason, setResolveReason] = useState('');
   const [closeReason, setCloseReason] = useState('');
+
+  // M2 Manual Draft & Review state
+  const [newDraftText, setNewDraftText] = useState('');
+  const [draftEdits, setDraftEdits] = useState<Record<string, string>>({});
+  const [sendKeys, setSendKeys] = useState<Record<string, string>>({});
 
   const fetchTicketSnapshot = useCallback(async () => {
     const meRes = await apiRequest<MeDto>('/me');
@@ -98,6 +106,11 @@ export default function TicketDetailPage() {
         setSelectedOrderId(snap.ticket.orderId ?? snap.orders[0]?.id ?? '');
         setCustomerOrders(snap.orders);
         setMembers(snap.members);
+        const edits: Record<string, string> = {};
+        for (const d of snap.ticket.drafts) {
+          edits[d.id] = d.text;
+        }
+        setDraftEdits(edits);
       }
       setLoading(false);
     },
@@ -129,14 +142,25 @@ export default function TicketDetailPage() {
     error: { code: string; message: string };
     requestId: string;
   }) {
-    const isConflict = res.status === 409 && res.error.code === 'VERSION_CONFLICT';
+    const isConflict =
+      res.status === 409 &&
+      (res.error.code === 'VERSION_CONFLICT' || res.error.code === 'STALE_CONTEXT');
     setErrorState({
       msg: isConflict
-        ? 'Dữ liệu ticket đã thay đổi ở tab/người dùng khác (409 VERSION_CONFLICT). Vui lòng tải lại trước khi thao tác tiếp.'
+        ? `${res.error.code}: ${res.error.message}`
         : res.error.message,
       reqId: res.requestId,
       isConflict,
     });
+  }
+
+  function syncDraftEdits(nextTicket: TicketDetailDto) {
+    setTicket(nextTicket);
+    const edits: Record<string, string> = {};
+    for (const d of nextTicket.drafts) {
+      edits[d.id] = d.text;
+    }
+    setDraftEdits(edits);
   }
 
   async function handleClaim() {
@@ -152,7 +176,7 @@ export default function TicketDetailPage() {
       handleActionFailure(res);
       return;
     }
-    setTicket(res.data);
+    syncDraftEdits(res.data);
   }
 
   async function handleLinkOrder(e: FormEvent) {
@@ -169,7 +193,7 @@ export default function TicketDetailPage() {
       handleActionFailure(res);
       return;
     }
-    setTicket(res.data);
+    syncDraftEdits(res.data);
   }
 
   async function handleUpdateTicket(e: FormEvent) {
@@ -193,7 +217,7 @@ export default function TicketDetailPage() {
       handleActionFailure(res);
       return;
     }
-    setTicket(res.data);
+    syncDraftEdits(res.data);
   }
 
   async function handleAddMessage(e: FormEvent) {
@@ -216,7 +240,7 @@ export default function TicketDetailPage() {
       return;
     }
     setMsgBody('');
-    setTicket(res.data);
+    syncDraftEdits(res.data);
   }
 
   async function handleResolve(e: FormEvent) {
@@ -234,7 +258,7 @@ export default function TicketDetailPage() {
       return;
     }
     setResolveReason('');
-    setTicket(res.data);
+    syncDraftEdits(res.data);
   }
 
   async function handleClose(e: FormEvent) {
@@ -252,7 +276,83 @@ export default function TicketDetailPage() {
       return;
     }
     setCloseReason('');
-    setTicket(res.data);
+    syncDraftEdits(res.data);
+  }
+
+  async function handleCreateManualDraft(e: FormEvent) {
+    e.preventDefault();
+    if (!ticket) return;
+    setBusy(true);
+    setErrorState(null);
+    const res = await apiRequest<DraftDto>(`/tickets/${ticket.id}/drafts`, {
+      method: 'POST',
+      body: {
+        expectedVersion: ticket.version,
+        text: newDraftText,
+        origin: 'MANUAL',
+      },
+    });
+    setBusy(false);
+    if (!res.ok) {
+      handleActionFailure(res);
+      return;
+    }
+    setNewDraftText('');
+    await loadAll();
+  }
+
+  async function handleEditDraft(draft: DraftDto) {
+    setBusy(true);
+    setErrorState(null);
+    const nextText = draftEdits[draft.id] ?? draft.text;
+    const res = await apiRequest<DraftDto>(`/drafts/${draft.id}`, {
+      method: 'PATCH',
+      body: {
+        expectedRevision: draft.revision,
+        text: nextText,
+      },
+    });
+    setBusy(false);
+    if (!res.ok) {
+      handleActionFailure(res);
+      return;
+    }
+    await loadAll();
+  }
+
+  async function handleApproveDraft(draft: DraftDto) {
+    setBusy(true);
+    setErrorState(null);
+    const res = await apiRequest<DraftDto>(`/drafts/${draft.id}/approve`, {
+      method: 'POST',
+      body: { expectedRevision: draft.revision },
+    });
+    setBusy(false);
+    if (!res.ok) {
+      handleActionFailure(res);
+      return;
+    }
+    await loadAll();
+  }
+
+  async function handleSendDraft(draft: DraftDto) {
+    setBusy(true);
+    setErrorState(null);
+    const keySlot = `${draft.id}:${draft.revision}`;
+    const idemKey = sendKeys[keySlot] ?? crypto.randomUUID();
+    setSendKeys((prev) => ({ ...prev, [keySlot]: idemKey }));
+
+    const res = await apiRequest<SendDraftResponseDto>(`/drafts/${draft.id}/send`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idemKey },
+      body: { expectedRevision: draft.revision },
+    });
+    setBusy(false);
+    if (!res.ok) {
+      handleActionFailure(res);
+      return;
+    }
+    await loadAll();
   }
 
   if (loading && !ticket) {
@@ -403,8 +503,161 @@ export default function TicketDetailPage() {
             </form>
           </section>
 
-          {/* Right Column: Customer, Order, Rule Facts & State Actions */}
+          {/* Right Column: Customer, Order, Rule Facts, Drafts & State Actions */}
           <aside style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <section className="card" aria-label="Soạn và duyệt bản nháp phản hồi">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Bản nháp phản hồi</h2>
+                <span className="badge">Gửi mô phỏng (DB)</span>
+              </div>
+              <p style={{ fontSize: '0.84rem', color: 'var(--muted)', margin: '0.35rem 0 0.75rem 0' }}>
+                Không gửi email thật. Gửi mô phỏng chỉ ghi một outbound message vào database sau khi
+                được duyệt đúng revision và ngữ cảnh còn hợp lệ.
+              </p>
+
+              {ticket.status === 'IN_PROGRESS' || ticket.status === 'WAITING_CUSTOMER' ? (
+                <form onSubmit={(e) => void handleCreateManualDraft(e)} style={{ marginBottom: '1rem' }}>
+                  <div className="field">
+                    <label htmlFor="new-draft-text">
+                      Tạo bản nháp thủ công ({codePointLength(newDraftText.trim())}/4000)
+                    </label>
+                    <textarea
+                      id="new-draft-text"
+                      className="textarea"
+                      rows={3}
+                      required
+                      disabled={busy}
+                      placeholder="Soạn phản hồi cho khách..."
+                      value={newDraftText}
+                      onChange={(e) => setNewDraftText(e.target.value)}
+                    />
+                  </div>
+                  <button type="submit" className="btn btn-primary" disabled={busy}>
+                    Tạo manual draft
+                  </button>
+                </form>
+              ) : (
+                <div className="alert alert-warn" role="status">
+                  Chỉ có thể tạo/duyệt/gửi bản nháp khi ticket ở trạng thái IN_PROGRESS hoặc
+                  WAITING_CUSTOMER.
+                </div>
+              )}
+
+              {ticket.drafts.length === 0 ? (
+                <p style={{ fontSize: '0.88rem', color: 'var(--muted)', margin: 0 }}>
+                  Chưa có bản nháp nào cho ticket này.
+                </p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                  {ticket.drafts.map((d) => {
+                    const editedText = draftEdits[d.id] ?? d.text;
+                    const isMutableDraft =
+                      (d.state === 'DRAFT' || d.state === 'APPROVED') &&
+                      !isClosed &&
+                      (ticket.status === 'IN_PROGRESS' || ticket.status === 'WAITING_CUSTOMER');
+                    return (
+                      <div
+                        key={d.id}
+                        style={{
+                          border: '1px solid var(--border)',
+                          borderRadius: '8px',
+                          padding: '0.75rem',
+                          background: d.isStale ? 'var(--warn-bg)' : '#ffffff',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.4rem' }}>
+                          <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                            <span className="badge">{d.origin}</span>
+                            <span className="badge">{d.state}</span>
+                            <span className="badge">rev {d.revision}</span>
+                            {d.isStale ? (
+                              <span className="badge" style={{ background: '#fef2f2', borderColor: '#fca5a5', color: 'var(--danger)' }}>
+                                STALE CONTEXT
+                              </span>
+                            ) : null}
+                          </div>
+                          <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
+                            ticket v{d.ticketVersion} · kb v{d.kbRevision}
+                            {d.orderVersion !== null ? ` · order v${d.orderVersion}` : ''}
+                          </span>
+                        </div>
+
+                        {d.isStale ? (
+                          <div style={{ fontSize: '0.82rem', color: 'var(--danger)', marginBottom: '0.5rem' }}>
+                            Ngữ cảnh đã thay đổi ({d.staleReasons.join(', ')}). Không thể duyệt/gửi
+                            bản nháp này; hãy tạo bản nháp mới.
+                          </div>
+                        ) : null}
+
+                        {d.state === 'APPROVED' && d.approvalHash ? (
+                          <div style={{ fontSize: '0.8rem', color: 'var(--ok)', marginBottom: '0.5rem' }}>
+                            Đã duyệt rev {d.approvedRevision} bởi {d.approvedByName ?? d.approvedById}{' '}
+                            lúc {formatVietnamTime(d.approvedAt)} · SHA-256:{' '}
+                            <code title={d.approvalHash}>{d.approvalHash.slice(0, 12)}…</code>
+                          </div>
+                        ) : null}
+
+                        <div className="field" style={{ marginBottom: '0.5rem' }}>
+                          <label htmlFor={`draft-text-${d.id}`}>
+                            Nội dung bản nháp ({codePointLength(editedText.trim())}/4000)
+                          </label>
+                          <textarea
+                            id={`draft-text-${d.id}`}
+                            className="textarea"
+                            rows={3}
+                            disabled={!isMutableDraft || busy}
+                            value={editedText}
+                            onChange={(e) =>
+                              setDraftEdits((prev) => ({ ...prev, [d.id]: e.target.value }))
+                            }
+                          />
+                        </div>
+
+                        {d.state === 'APPROVED' && editedText !== d.text ? (
+                          <div style={{ fontSize: '0.8rem', color: 'var(--warn)', marginBottom: '0.4rem' }}>
+                            Lưu chỉnh sửa sẽ tăng revision và hủy trạng thái duyệt trước đó.
+                          </div>
+                        ) : null}
+
+                        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className="btn"
+                            disabled={!isMutableDraft || busy}
+                            onClick={() => void handleEditDraft(d)}
+                          >
+                            Lưu chỉnh sửa
+                          </button>
+                          <button
+                            type="button"
+                            className="btn"
+                            disabled={!isMutableDraft || d.isStale || busy}
+                            onClick={() => void handleApproveDraft(d)}
+                          >
+                            Duyệt (Approve)
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            disabled={
+                              d.state !== 'APPROVED' ||
+                              d.isStale ||
+                              isClosed ||
+                              busy ||
+                              (ticket.status !== 'IN_PROGRESS' &&
+                                ticket.status !== 'WAITING_CUSTOMER')
+                            }
+                            onClick={() => void handleSendDraft(d)}
+                          >
+                            Gửi mô phỏng
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
             <section className="card" aria-label="Thông tin khách hàng và đơn hàng">
               <h2 style={{ marginTop: 0, fontSize: '1.1rem' }}>Khách hàng &amp; Đơn hàng</h2>
               <p style={{ margin: '0.25rem 0' }}>

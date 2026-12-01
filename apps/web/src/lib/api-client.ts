@@ -34,10 +34,11 @@ export async function apiRequest<T>(
   options: {
     method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
     body?: unknown;
+    headers?: Record<string, string>;
   } = {},
 ): Promise<ApiResult<T>> {
   const method = options.method ?? 'GET';
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...(options.headers ?? {}) };
 
   if (method !== 'GET') {
     headers['Content-Type'] = 'application/json';
