@@ -1,9 +1,11 @@
 import crypto from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { LocalPrivateStorage, type PrivateStorage } from '@supportdesk/ai';
 import type { HealthLive, HealthReady } from '@supportdesk/contracts';
 import {
   AuthRepository,
   DraftRepository,
+  KnowledgeRepository,
   TicketRepository,
   type PrismaClient,
 } from '@supportdesk/db';
@@ -16,6 +18,7 @@ import {
   type AuthConfig,
 } from './routes/auth.js';
 import { createDraftsRouter } from './routes/drafts.js';
+import { createKnowledgeRouter } from './routes/knowledge.js';
 import { createDeskRouter } from './routes/tickets.js';
 
 export interface ReadinessDeps {
@@ -28,6 +31,8 @@ export interface CreateAppOptions extends ReadinessDeps {
   clock?: Clock;
   authConfig?: Partial<AuthConfig>;
   rateLimiter?: InMemoryLoginRateLimiter;
+  storage?: PrivateStorage;
+  onOutboxCreated?: () => Promise<void> | void;
 }
 
 export function createApp(deps: CreateAppOptions) {
@@ -133,6 +138,8 @@ export function createApp(deps: CreateAppOptions) {
     const authRepo = new AuthRepository(deps.prisma);
     const ticketRepo = new TicketRepository(deps.prisma);
     const draftRepo = new DraftRepository(deps.prisma);
+    const knowledgeRepo = new KnowledgeRepository(deps.prisma);
+    const storage = deps.storage ?? new LocalPrivateStorage();
     const { requireAuth, requireCsrf } = createAuthMiddleware(authRepo, authConfig, clock);
 
     app.use(
@@ -163,6 +170,17 @@ export function createApp(deps: CreateAppOptions) {
         clock,
         requireAuth,
         requireCsrf,
+      }),
+    );
+    app.use(
+      '/api/v1',
+      createKnowledgeRouter({
+        knowledgeRepo,
+        storage,
+        clock,
+        requireAuth,
+        requireCsrf,
+        onOutboxCreated: deps.onOutboxCreated,
       }),
     );
   }

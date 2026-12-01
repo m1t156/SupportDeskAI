@@ -1,8 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';
+import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
+import { LocalPrivateStorage, MockAiProvider } from '@supportdesk/ai';
 import { checkDatabaseReadiness, createPrismaClient } from '@supportdesk/db';
+import { systemClock } from '@supportdesk/domain';
+import {
+  GENERATION_QUEUE_NAME,
+  INGESTION_QUEUE_NAME,
+  processGenerationRun,
+  processIngestionRun,
+} from './processors.js';
 
 const rootEnv = path.resolve(process.cwd(), '../../.env');
 dotenv.config({ path: fs.existsSync(rootEnv) ? rootEnv : undefined });
@@ -15,13 +24,16 @@ const prisma = createPrismaClient(
 
 const redis = new Redis(redisUrl, {
   lazyConnect: true,
-  maxRetriesPerRequest: 1,
+  maxRetriesPerRequest: null,
   connectTimeout: 2000,
 });
 
 redis.on('error', () => {
-  // Handled explicitly in readiness check
+  // Handled explicitly
 });
+
+let ingestionWorker: Worker | null = null;
+let generationWorker: Worker | null = null;
 
 async function main() {
   const db = await checkDatabaseReadiness(prisma);
@@ -49,11 +61,69 @@ async function main() {
     await Promise.allSettled([prisma.$disconnect(), redis.quit()]);
     process.exit(db.postgres && db.pgvector && redisReady ? 0 : 1);
   }
+
+  const storage = new LocalPrivateStorage();
+  const provider = new MockAiProvider();
+
+  ingestionWorker = new Worker(
+    INGESTION_QUEUE_NAME,
+    async (job) => {
+      const data = job.data as { ingestionRunId: string };
+      await processIngestionRun({
+        prisma,
+        storage,
+        ingestionRunId: data.ingestionRunId,
+        clock: systemClock,
+      });
+    },
+    { connection: redis },
+  );
+
+  generationWorker = new Worker(
+    GENERATION_QUEUE_NAME,
+    async (job) => {
+      const data = job.data as { generationRunId: string };
+      await processGenerationRun({
+        prisma,
+        provider,
+        generationRunId: data.generationRunId,
+        clock: systemClock,
+      });
+    },
+    { connection: redis },
+  );
+
+  ingestionWorker.on('failed', (job, err) => {
+    console.error(
+      JSON.stringify({
+        event: 'worker.ingestion.error',
+        jobId: job?.id ?? null,
+        message: err.message,
+      }),
+    );
+  });
+
+  generationWorker.on('failed', (job, err) => {
+    console.error(
+      JSON.stringify({
+        event: 'worker.generation.error',
+        jobId: job?.id ?? null,
+        message: err.message,
+      }),
+    );
+  });
+
+  console.log(JSON.stringify({ event: 'worker.listening', queues: [INGESTION_QUEUE_NAME, GENERATION_QUEUE_NAME] }));
 }
 
 async function shutdown(signal: string) {
   console.log(JSON.stringify({ event: 'worker.stopping', signal }));
-  await Promise.allSettled([prisma.$disconnect(), redis.quit()]);
+  await Promise.allSettled([
+    ingestionWorker?.close(),
+    generationWorker?.close(),
+    prisma.$disconnect(),
+    redis.quit(),
+  ]);
   process.exit(0);
 }
 

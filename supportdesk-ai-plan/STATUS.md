@@ -7,7 +7,7 @@ Ngày tạo: 01/12/2026. Bộ tài liệu đã được soạn; ứng dụng ch�
 | M0 Setup | DONE | e447986 (fix migration encoding + STATUS) | Build/lint/typecheck/unit/clean-install/migrate/DB+Redis readiness PASS |
 | M1 Core Desk | DONE | main (M1 Core Desk) | Retest PASS (15 unit/contract + 12 DB integration + build + user manual walkthrough); xem `docs/qa/test-summary.md` |
 | M2 Review workflow | DONE | main (M2 Review Workflow) | 19 unit + 19 real-DB integration + live proxy E2E PASS; Chrome MCP live DOM check BLOCKED (ghi nhận trong `docs/qa/test-summary.md`) |
-| M3 Knowledge + mock | TODO | — | — |
+| M3 Knowledge + mock | DONE | main (M3 Knowledge + mock) | 24 unit + 23 real-DB/Redis integration + build + worker check-once PASS; 55/66 CSV cases PASS (no-key mock mode; real AI quality & Playwright UI thuộc M4/M5) |
 | M4 Live AI + eval | TODO | — | Cần chọn provider và cấu hình secret/budget |
 | M5 Portfolio release | TODO | — | — |
 
@@ -99,3 +99,30 @@ Sau mỗi milestone thêm: ngày; commit; phạm vi; test đã chạy; actual re
   - `npm run db:reset`: PASS (`21` symbolic codes).
 - **Evidence QA:** [docs/qa/test-summary.md](../../docs/qa/test-summary.md) (`36/36` cases trong scope M1+M2 PASS; `30` cases M3–M5 `NOT_RUN`), [RUN-2026-12-01-M2/TEST_EXECUTION.md](../../docs/qa/test-runs/RUN-2026-12-01-M2/TEST_EXECUTION.md).
 - **Việc tiếp theo:** Sẵn sàng chuyển sang **M3 (Knowledge ingestion txt/md/PDF, DocumentVersion, chunks, outbox worker, mock AI)** — hoặc đẩy commit M2 lên GitHub nếu muốn kiểm tra CI trước.
+
+### 2026-12-01 — M3 Knowledge Ingestion, Publish/Archive, Outbox Worker & Mock AI (RUN-2026-12-01-M3)
+- **Phạm vi:**
+  - `packages/ai`: `file-validation.ts` (`<= 5 MiB`, `.txt`/`.md`/`.pdf`, kiểm tra magic bytes `%PDF-`, chặn `.exe` giả đuôi/binary/UTF-8 lỗi, lọc path traversal & CRLF), `storage.ts` (`LocalPrivateStorage`), `chunker.ts`, `extractor.ts` (`pdf-parse@2.4.5`, giới hạn `<= 50` trang, không OCR ngầm cho PDF rỗng/scan), `output-validator.ts` (`AiDraftOutputSchema`, `chunkId` thuộc `retrievedChunks`, `supportingQuote` là substring chính xác, chặn field order không an toàn), `mock-provider.ts` (`MockAiProvider` deterministic theo fixture + các chế độ `timeout`, `429`, `500`, `401`, `invalid_json`, `invalid_enum`, `unknown_source`).
+  - `packages/db` & `apps/api`: `KnowledgeRepository` & routes `/documents`, `/document-versions/:id`, `/document-versions/:id/source`, `/ingestion-runs/:id`, `/documents/:id/publish` (chỉ từ `READY`, tăng `kbRevision` atomically), `/documents/:id/archive` (loại khỏi active retrieval nhưng giữ citation lịch sử), `/tickets/:id/generations` (24h `Idempotency-Key`), `/generation-runs/:id`; `OutboxDispatcher` đẩy BullMQ job (`jobId` `${eventType}_${resourceId}`).
+  - `apps/worker`: `processIngestionRun` & `processGenerationRun` (retry tối đa 3 lần cho lỗi transient, dừng ngay với `INVALID_MODEL_OUTPUT`/`401`, `UsageLedger` per attempt, crash idempotent `runId`, context revalidation -> `CANCELLED` nếu ngữ cảnh thay đổi, loại trừ `INTERNAL_NOTE` và email khách hàng khỏi prompt).
+  - `apps/web`: trang `/knowledge` (ADMIN upload/publish/archive, AGENT chỉ xem/tải & xem chunks) và nút **Tạo bản nháp AI (Mock)** + modal xem trước nguồn trích dẫn tại `/tickets/[id]`.
+- **Lệnh xác minh (No-key CI) & kết quả thực:**
+  - `npm run lint`: PASS (`0` errors, `0` warnings).
+  - `npm run typecheck`: PASS (`7/7` workspaces).
+  - `npm test`: PASS (`5` files, `24 / 24` tests).
+  - `npm run test:integration`: PASS (`4` files, `23 / 23` tests trên PostgreSQL 17 `pgvector` + Redis thật, gồm BullMQ Queue/Worker & mô phỏng Redis outage/worker crash).
+  - `npm run build`: PASS (`packages/*`, `api`, `worker`, `web` gồm route `/knowledge`).
+  - `npm run db:reset`: PASS (`21` symbolic codes mapped).
+  - `npx tsx apps/worker/src/index.ts --check-once`: PASS (`mode: "mock"`, `postgres: "ok"`, `pgvector: "ok"`, `redis: "ok"`).
+- **Evidence QA & Hạn chế:** [docs/qa/test-summary.md](../../docs/qa/test-summary.md) (`55 / 66` CSV cases `PASS` gồm `TC-007`, `TC-021`, `TC-029..041`, `TC-051`, `TC-052`, `TC-054`, `TC-055`), [RUN-2026-12-01-M3/TEST_EXECUTION.md](../../docs/qa/test-runs/RUN-2026-12-01-M3/TEST_EXECUTION.md). Mock provider chỉ chứng minh contract, citation integrity, retry/outbox và bảo mật prompt — **không** dùng để đánh giá chất lượng AI thật; Playwright E2E/A11y và Live AI Evaluation thuộc M4–M5.
+- **Việc tiếp theo:** Người dùng có thể test tay luồng M3 trên trình duyệt hoặc bắt đầu **M4 (Live AI adapter + ADR-003/ADR-004 + Budget enforcement + AI Evaluation)** khi cung cấp cấu hình provider.
+
+### 2026-12-01 — M3 Retest (DEF-M3-004 `STORAGE_LOCAL_DIR` & DEF-M3-005 Queue Prefix Isolation)
+- **Defect thực tế ghi nhận:**
+  1. `DEF-M3-004`: Khi user upload `prompt.txt` trên UI, `DocumentVersion` rơi vào `FAILED` (`INGESTION_FAILED`) do `.env` đặt `STORAGE_LOCAL_DIR=./storage/documents` khiến `dev:api` ghi ở `apps/api/storage/documents` còn `dev:worker` tìm ở `apps/worker/storage/documents`.
+  2. `DEF-M3-005`: Khi chạy `npm run test:integration` trong lúc `dev:worker` đang mở trên cùng Redis, `dev:worker` tranh job của `TC-054` làm `TC-054` báo `FAILED`.
+- **Khắc phục & Bổ sung test:**
+  - Chuẩn hóa `LocalPrivateStorage` (`packages/ai/src/storage.ts`) tự neo đường dẫn tương đối theo thư mục gốc monorepo (`findMonorepoRoot(startDir)`), bổ sung regression test đọc/ghi chéo giữa `apps/api` và `apps/worker` trong `tests/unit/m3-ingestion-and-mock.test.ts` và `tests/api/m3-knowledge-and-mock-ai.integration.test.ts`.
+  - Hỗ trợ `prefix` trong `OutboxDispatcher` và cô lập hàng đợi `TC-054` bằng `supportdesk_test_<ts>`.
+- **Kết quả retest sau sửa cuối:** `npm run lint` (`0` errors), `npm run typecheck` (`7/7` workspaces), `npm test` (`24/24`), `npm run test:integration` (`23/23` với `dev:worker` đang chạy nền), Live Proxy E2E (`http://localhost:3000` + live `dev:api`/`dev:worker` PASS end-to-end upload `.md` → `READY` → Publish → AI generation `SUCCEEDED` + citation → Approve → Send `201`), `npm run build`, `npm run db:reset`, và `npx tsx apps/worker/src/index.ts --check-once` đều **PASS**.
+- **Lưu ý vận hành local:** Khởi động lại `dev:api` và `dev:worker` sau mỗi lần rebuild `packages/*`. User đã xác nhận upload UI thành công sau khi sửa `DEF-M3-004`.

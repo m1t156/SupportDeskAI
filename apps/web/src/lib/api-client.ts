@@ -94,6 +94,54 @@ export async function apiRequest<T>(
   };
 }
 
+export async function apiUploadForm<T>(
+  path: string,
+  formData: FormData,
+): Promise<ApiResult<T>> {
+  const csrfToken = await ensureCsrfToken();
+  const res = await fetch(`/api/v1${path}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'X-CSRF-Token': csrfToken,
+    },
+    body: formData,
+  });
+
+  let json: Record<string, unknown>;
+  try {
+    json = (await res.json()) as Record<string, unknown>;
+  } catch {
+    json = {};
+  }
+
+  const requestId =
+    (typeof json.requestId === 'string' && json.requestId) ||
+    res.headers.get('x-request-id') ||
+    '';
+
+  if (res.ok) {
+    return {
+      ok: true,
+      data: json.data as T,
+      meta: json.meta as { nextCursor?: string | null } | undefined,
+      requestId,
+    };
+  }
+
+  const errObj = (json.error as ApiErrorBody['error'] | undefined) ?? {
+    code: 'INTERNAL_ERROR',
+    message: `HTTP ${res.status}`,
+  };
+
+  return {
+    ok: false,
+    status: res.status,
+    error: errObj,
+    requestId,
+  };
+}
+
 export function formatVietnamTime(iso: string | null): string {
   if (!iso) {
     return '—';

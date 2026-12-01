@@ -252,7 +252,20 @@ export class TicketRepository {
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         },
         drafts: {
-          include: { approvedBy: { select: { displayName: true } } },
+          include: {
+            approvedBy: { select: { displayName: true } },
+            citations: {
+              include: {
+                documentVersion: {
+                  select: {
+                    versionNo: true,
+                    document: { select: { id: true, title: true } },
+                  },
+                },
+                chunk: { select: { page: true, section: true, text: true } },
+              },
+            },
+          },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         },
       },

@@ -27,6 +27,9 @@ export function AppHeader({ me }: { me: MeDto }) {
         <Link href="/tickets" style={{ fontSize: '0.9rem' }}>
           Hộp thư
         </Link>
+        <Link href="/knowledge" style={{ fontSize: '0.9rem' }}>
+          Kho chính sách
+        </Link>
         <Link href="/audit" style={{ fontSize: '0.9rem' }}>
           Audit
         </Link>

@@ -16,7 +16,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@supportdesk/contracts": "0.1.0"
+    "@supportdesk/contracts": "0.1.0",
+    "@supportdesk/domain": "0.1.0",
+    "pdf-parse": "2.4.5"
   }
 }
-

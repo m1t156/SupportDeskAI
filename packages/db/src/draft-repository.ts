@@ -3,6 +3,7 @@ import type {
   ApproveDraftInput,
   AuditEventDto,
   CreateDraftInput,
+  DraftCitationDto,
   DraftDto,
   ListAuditEventsQuery,
   SendDraftInput,
@@ -41,9 +42,25 @@ export function mapDraftDto(
     approvedById: string | null;
     approvedAt: Date | null;
     approvedRevision: number | null;
+    snapshot?: Prisma.JsonValue | null;
     createdAt: Date;
     updatedAt: Date;
     approvedBy?: { displayName: string } | null;
+    citations?: Array<{
+      id: string;
+      chunkId: string;
+      documentVersionId: string;
+      supportingQuote: string;
+      documentVersion: {
+        versionNo: number;
+        document: { id: string; title: string };
+      };
+      chunk: {
+        page: number | null;
+        section: string | null;
+        text: string;
+      };
+    }>;
   },
   current: {
     ticketStatus: TicketStatus;
@@ -80,10 +97,47 @@ export function mapDraftDto(
     approvedRevision: draft.approvedRevision,
     isStale: staleness.isStale,
     staleReasons: staleness.staleReasons,
+    citations: (draft.citations ?? []).map(
+      (c): DraftCitationDto => ({
+        id: c.id,
+        chunkId: c.chunkId,
+        documentId: c.documentVersion.document.id,
+        documentTitle: c.documentVersion.document.title,
+        documentVersionId: c.documentVersionId,
+        versionNo: c.documentVersion.versionNo,
+        page: c.chunk.page,
+        section: c.chunk.section,
+        supportingQuote: c.supportingQuote,
+        chunkText: c.chunk.text,
+      }),
+    ),
+    snapshot:
+      typeof draft.snapshot === 'object' &&
+      draft.snapshot !== null &&
+      !Array.isArray(draft.snapshot)
+        ? (draft.snapshot as Record<string, unknown>)
+        : null,
     createdAt: draft.createdAt.toISOString(),
     updatedAt: draft.updatedAt.toISOString(),
   };
 }
+
+const draftCitationsInclude = {
+  approvedBy: { select: { displayName: true } },
+  citations: {
+    include: {
+      documentVersion: {
+        select: {
+          versionNo: true,
+          document: { select: { id: true, title: true } },
+        },
+      },
+      chunk: {
+        select: { page: true, section: true, text: true },
+      },
+    },
+  },
+} as const;
 
 function getPrismaUniqueTargets(err: unknown): string[] {
   if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== 'P2002') {
@@ -141,7 +195,7 @@ export class DraftRepository {
         workspace: { select: { kbRevision: true } },
         order: { select: { version: true } },
         drafts: {
-          include: { approvedBy: { select: { displayName: true } } },
+          include: draftCitationsInclude,
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         },
       },
@@ -218,7 +272,7 @@ export class DraftRepository {
             customerId: ticket.customerId,
           },
         },
-        include: { approvedBy: { select: { displayName: true } } },
+        include: draftCitationsInclude,
       });
 
       await tx.auditEvent.create({
@@ -348,7 +402,7 @@ export class DraftRepository {
 
       const reloaded = await tx.draft.findFirstOrThrow({
         where: { id: draftId, workspaceId },
-        include: { approvedBy: { select: { displayName: true } } },
+        include: draftCitationsInclude,
       });
 
       return mapDraftDto(reloaded, {
@@ -479,7 +533,7 @@ export class DraftRepository {
 
       const reloaded = await tx.draft.findFirstOrThrow({
         where: { id: draftId, workspaceId },
-        include: { approvedBy: { select: { displayName: true } } },
+        include: draftCitationsInclude,
       });
 
       return mapDraftDto(reloaded, currentContext);
@@ -745,7 +799,7 @@ export class DraftRepository {
 
         const sentDraft = await tx.draft.findFirstOrThrow({
           where: { id: draftId, workspaceId },
-          include: { approvedBy: { select: { displayName: true } } },
+          include: draftCitationsInclude,
         });
 
         const responsePayload: SendDraftResponseDto = {

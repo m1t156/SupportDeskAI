@@ -33,3 +33,4 @@
   - `Message_outboundDraftId_key` (`@unique` trên `Message.outboundDraftId`).
   - `IdempotencyRecord_workspaceId_actorId_route_key_key` (`@@unique([workspaceId, actorId, route, key])`).
   - Conditional optimistic update theo `Draft.revision` và `Ticket.version` trong `prisma.$transaction`.
+

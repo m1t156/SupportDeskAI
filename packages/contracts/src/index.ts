@@ -272,6 +272,19 @@ export const ListAuditEventsQuerySchema = z.object({
 });
 export type ListAuditEventsQuery = z.infer<typeof ListAuditEventsQuerySchema>;
 
+export interface DraftCitationDto {
+  id: string;
+  chunkId: string;
+  documentId: string;
+  documentTitle: string;
+  documentVersionId: string;
+  versionNo: number;
+  page: number | null;
+  section: string | null;
+  supportingQuote: string;
+  chunkText: string;
+}
+
 export interface DraftDto {
   id: string;
   ticketId: string;
@@ -290,6 +303,102 @@ export interface DraftDto {
   approvedRevision: number | null;
   isStale: boolean;
   staleReasons: string[];
+  citations: DraftCitationDto[];
+  snapshot: Record<string, unknown> | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// --- M3 Knowledge Ingestion, Publish, Archive & Mock AI Generation Contracts ---
+
+export const PublishDocumentInputSchema = z
+  .object({
+    versionId: z.string().uuid(),
+    expectedKbRevision: z.number().int().positive(),
+  })
+  .strict();
+export type PublishDocumentInput = z.infer<typeof PublishDocumentInputSchema>;
+
+export const ArchiveDocumentInputSchema = z
+  .object({
+    expectedKbRevision: z.number().int().positive(),
+  })
+  .strict();
+export type ArchiveDocumentInput = z.infer<typeof ArchiveDocumentInputSchema>;
+
+export const CreateGenerationInputSchema = z
+  .object({
+    expectedVersion: z.number().int().positive(),
+    language: LanguageSchema.default('vi'),
+  })
+  .strict();
+export type CreateGenerationInput = z.infer<typeof CreateGenerationInputSchema>;
+
+export interface ChunkPreviewDto {
+  id: string;
+  ordinal: number;
+  page: number | null;
+  section: string | null;
+  text: string;
+}
+
+export interface DocumentVersionDto {
+  id: string;
+  documentId: string;
+  versionNo: number;
+  originalFilename: string;
+  mimeType: string;
+  sizeBytes: number;
+  contentHash: string;
+  processingStatus: ProcessingStatus;
+  errorCode: string | null;
+  chunkCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DocumentVersionDetailDto extends DocumentVersionDto {
+  documentTitle: string;
+  chunks: ChunkPreviewDto[];
+}
+
+export interface DocumentDto {
+  id: string;
+  code: string | null;
+  title: string;
+  activeVersionId: string | null;
+  archivedAt: string | null;
+  kbRevision: number;
+  versions: DocumentVersionDto[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IngestionRunDto {
+  id: string;
+  documentVersionId: string;
+  status: 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED';
+  attempts: number;
+  errorCode: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GenerationRunDto {
+  id: string;
+  ticketId: string;
+  ticketVersion: number;
+  kbRevision: number;
+  orderVersion: number | null;
+  language: Language;
+  status: GenerationStatus;
+  attempts: number;
+  errorCode: string | null;
+  cancelReason: string | null;
+  draftId: string | null;
+  configSnapshot: Record<string, unknown>;
   createdAt: string;
   updatedAt: string;
 }

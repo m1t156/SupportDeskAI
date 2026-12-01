@@ -1,5 +1,12 @@
 import type { AiDraftOutput, Language } from '@supportdesk/contracts';
 
+export * from './chunker.js';
+export * from './file-validation.js';
+export * from './storage.js';
+export * from './extractor.js';
+export * from './output-validator.js';
+export * from './mock-provider.js';
+
 export type AiProviderMode = 'mock' | 'live';
 
 export interface SafeOrderContext {
@@ -18,6 +25,7 @@ export interface SafeOrderContext {
 
 export interface RetrievedChunkSnapshot {
   chunkId: string;
+  documentId: string;
   documentVersionId: string;
   documentTitle: string;
   versionNo: number;
@@ -49,4 +57,3 @@ export interface DraftGenerationProvider {
     latencyMs: number;
   }>;
 }
-

@@ -5,7 +5,10 @@ import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   codePointLength,
+  type DraftCitationDto,
   type DraftDto,
+  type GenerationRunDto,
+  type Language,
   type MeDto,
   type OrderDetailDto,
   type SendDraftResponseDto,
@@ -51,6 +54,11 @@ export default function TicketDetailPage() {
   const [newDraftText, setNewDraftText] = useState('');
   const [draftEdits, setDraftEdits] = useState<Record<string, string>>({});
   const [sendKeys, setSendKeys] = useState<Record<string, string>>({});
+
+  // M3 AI Draft (Mock) generation & citation modal
+  const [genLanguage, setGenLanguage] = useState<Language>('vi');
+  const [activeGenRun, setActiveGenRun] = useState<GenerationRunDto | null>(null);
+  const [selectedCitation, setSelectedCitation] = useState<DraftCitationDto | null>(null);
 
   const fetchTicketSnapshot = useCallback(async () => {
     const meRes = await apiRequest<MeDto>('/me');
@@ -277,6 +285,63 @@ export default function TicketDetailPage() {
     }
     setCloseReason('');
     syncDraftEdits(res.data);
+  }
+
+  useEffect(() => {
+    if (!activeGenRun) return;
+    if (activeGenRun.status !== 'QUEUED' && activeGenRun.status !== 'RUNNING') {
+      return;
+    }
+    const runId = activeGenRun.id;
+    let active = true;
+    const timer = setInterval(() => {
+      void (async () => {
+        const res = await apiRequest<GenerationRunDto>(`/generation-runs/${runId}`);
+        if (!active || !res.ok) return;
+        setActiveGenRun(res.data);
+        if (res.data.status === 'SUCCEEDED') {
+          await loadAll();
+        }
+      })();
+    }, 1000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [activeGenRun, loadAll]);
+
+  useEffect(() => {
+    if (!selectedCitation) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setSelectedCitation(null);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedCitation]);
+
+  async function handleGenerateAiDraft() {
+    if (!ticket) return;
+    setBusy(true);
+    setErrorState(null);
+    const res = await apiRequest<GenerationRunDto>(`/tickets/${ticket.id}/generations`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': crypto.randomUUID() },
+      body: {
+        expectedVersion: ticket.version,
+        language: genLanguage,
+      },
+    });
+    setBusy(false);
+    if (!res.ok) {
+      handleActionFailure(res);
+      return;
+    }
+    setActiveGenRun(res.data);
+    if (res.data.status === 'SUCCEEDED') {
+      await loadAll();
+    }
   }
 
   async function handleCreateManualDraft(e: FormEvent) {
@@ -516,7 +581,73 @@ export default function TicketDetailPage() {
               </p>
 
               {ticket.status === 'IN_PROGRESS' || ticket.status === 'WAITING_CUSTOMER' ? (
-                <form onSubmit={(e) => void handleCreateManualDraft(e)} style={{ marginBottom: '1rem' }}>
+                <>
+                  <div
+                    style={{
+                      display: 'flex',
+                      gap: '0.5rem',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      marginBottom: '0.85rem',
+                      padding: '0.6rem',
+                      border: '1px solid var(--border)',
+                      borderRadius: '8px',
+                      background: '#f8fafc',
+                    }}
+                  >
+                    <label htmlFor="ai-gen-lang" style={{ fontSize: '0.85rem', fontWeight: 600 }}>
+                      Ngôn ngữ AI:
+                    </label>
+                    <select
+                      id="ai-gen-lang"
+                      className="select"
+                      style={{ width: 'auto' }}
+                      disabled={
+                        busy ||
+                        activeGenRun?.status === 'QUEUED' ||
+                        activeGenRun?.status === 'RUNNING'
+                      }
+                      value={genLanguage}
+                      onChange={(e) => setGenLanguage(e.target.value as Language)}
+                    >
+                      <option value="vi">Tiếng Việt (vi)</option>
+                      <option value="en">English (en)</option>
+                    </select>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={
+                        busy ||
+                        activeGenRun?.status === 'QUEUED' ||
+                        activeGenRun?.status === 'RUNNING'
+                      }
+                      onClick={() => void handleGenerateAiDraft()}
+                    >
+                      {activeGenRun?.status === 'QUEUED' || activeGenRun?.status === 'RUNNING'
+                        ? `AI đang xử lý (${activeGenRun.status})...`
+                        : 'Tạo bản nháp AI (Mock)'}
+                    </button>
+                  </div>
+
+                  {activeGenRun && activeGenRun.status !== 'SUCCEEDED' ? (
+                    <div
+                      className={
+                        activeGenRun.status === 'FAILED' || activeGenRun.status === 'CANCELLED'
+                          ? 'alert alert-danger'
+                          : 'alert alert-warn'
+                      }
+                      role="status"
+                      style={{ marginBottom: '0.85rem' }}
+                    >
+                      Trạng thái AI run (<code>{activeGenRun.id.slice(0, 8)}</code>):{' '}
+                      <strong>{activeGenRun.status}</strong>
+                      {activeGenRun.errorCode ? ` (${activeGenRun.errorCode})` : ''}.
+                      {(activeGenRun.status === 'FAILED' || activeGenRun.status === 'CANCELLED') &&
+                        ' Bạn vẫn có thể soạn và gửi manual draft bên dưới.'}
+                    </div>
+                  ) : null}
+
+                  <form onSubmit={(e) => void handleCreateManualDraft(e)} style={{ marginBottom: '1rem' }}>
                   <div className="field">
                     <label htmlFor="new-draft-text">
                       Tạo bản nháp thủ công ({codePointLength(newDraftText.trim())}/4000)
@@ -532,10 +663,11 @@ export default function TicketDetailPage() {
                       onChange={(e) => setNewDraftText(e.target.value)}
                     />
                   </div>
-                  <button type="submit" className="btn btn-primary" disabled={busy}>
-                    Tạo manual draft
-                  </button>
-                </form>
+                    <button type="submit" className="btn btn-primary" disabled={busy}>
+                      Tạo manual draft
+                    </button>
+                  </form>
+                </>
               ) : (
                 <div className="alert alert-warn" role="status">
                   Chỉ có thể tạo/duyệt/gửi bản nháp khi ticket ở trạng thái IN_PROGRESS hoặc
@@ -616,6 +748,28 @@ export default function TicketDetailPage() {
                         {d.state === 'APPROVED' && editedText !== d.text ? (
                           <div style={{ fontSize: '0.8rem', color: 'var(--warn)', marginBottom: '0.4rem' }}>
                             Lưu chỉnh sửa sẽ tăng revision và hủy trạng thái duyệt trước đó.
+                          </div>
+                        ) : null}
+
+                        {d.citations && d.citations.length > 0 ? (
+                          <div style={{ marginBottom: '0.5rem' }}>
+                            <div style={{ fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.25rem' }}>
+                              Nguồn trích dẫn ({d.citations.length}):
+                            </div>
+                            <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                              {d.citations.map((c) => (
+                                <button
+                                  key={c.id}
+                                  type="button"
+                                  className="btn"
+                                  style={{ fontSize: '0.78rem', padding: '0.2rem 0.45rem' }}
+                                  onClick={() => setSelectedCitation(c)}
+                                >
+                                  {c.documentTitle} · v{c.versionNo}
+                                  {c.page !== null ? ` · tr.${c.page}` : ''}
+                                </button>
+                              ))}
+                            </div>
                           </div>
                         ) : null}
 
@@ -835,6 +989,75 @@ export default function TicketDetailPage() {
           </aside>
         </div>
       </main>
+
+      {selectedCitation ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Xem trước nguồn trích dẫn"
+          onClick={() => setSelectedCitation(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.5)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+            zIndex: 50,
+          }}
+        >
+          <div
+            className="card"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: '640px', width: '100%', maxHeight: '85vh', overflowY: 'auto' }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '0.5rem',
+                marginBottom: '0.75rem',
+              }}
+            >
+              <h3 style={{ margin: 0, fontSize: '1.05rem' }}>
+                {selectedCitation.documentTitle} · v{selectedCitation.versionNo}
+              </h3>
+              <button
+                type="button"
+                className="btn"
+                autoFocus
+                onClick={() => setSelectedCitation(null)}
+              >
+                Đóng
+              </button>
+            </div>
+            <div style={{ fontSize: '0.84rem', color: 'var(--muted)', marginBottom: '0.6rem' }}>
+              {selectedCitation.page !== null ? `Trang ${selectedCitation.page} · ` : ''}
+              {selectedCitation.section ? `Mục: ${selectedCitation.section}` : 'Không có mục'}
+            </div>
+            <div
+              style={{
+                background: '#fef9c3',
+                border: '1px solid #fde047',
+                borderRadius: '6px',
+                padding: '0.6rem',
+                marginBottom: '0.75rem',
+                fontSize: '0.88rem',
+              }}
+            >
+              <strong>Trích dẫn hỗ trợ:</strong> “{selectedCitation.supportingQuote}”
+            </div>
+            <div style={{ fontSize: '0.86rem', whiteSpace: 'pre-wrap' }}>
+              <strong>Nội dung chunk nguồn:</strong>
+              <div style={{ marginTop: '0.35rem', padding: '0.6rem', background: '#f8fafc', borderRadius: '6px' }}>
+                {selectedCitation.chunkText}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </>
   );
 }
