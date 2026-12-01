@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.*
+
+# Build outputs
+dist/
+.next/
+out/
+build/
+generated/
+next-env.d.ts
+*.tsbuildinfo
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Logs & test artifacts
+logs/
+*.log
+npm-debug.log*
+coverage/
+playwright-report/
+test-results/
+blob-report/
+
+# Local private uploads & OS files
+storage/
+.DS_Store
+Thumbs.db
+

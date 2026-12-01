@@ -1,0 +1,495 @@
+datasource db {
+  provider = "postgresql"
+}
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../packages/db/generated/prisma"
+}
+
+enum Role {
+  ADMIN
+  AGENT
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING_CUSTOMER
+  RESOLVED
+  CLOSED
+}
+
+enum MessageType {
+  INBOUND
+  OUTBOUND
+  INTERNAL_NOTE
+}
+
+enum ProcessingStatus {
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum IngestionStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+enum GenerationStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum DraftOrigin {
+  AI
+  MANUAL
+}
+
+enum DraftState {
+  DRAFT
+  APPROVED
+  SENT
+  DISCARDED
+}
+
+enum ActorType {
+  USER
+  SYSTEM
+}
+
+enum UsageLedgerStatus {
+  RESERVED
+  SETTLED
+  FAILED
+}
+
+model Workspace {
+  id               String   @id @default(uuid()) @db.Uuid
+  code             String   @unique
+  name             String
+  kbRevision       Int      @default(1)
+  dailyTokenBudget Int      @default(100000)
+  createdAt        DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @db.Timestamptz(6)
+
+  memberships        Membership[]
+  sessions           Session[]
+  customers          Customer[]
+  orders             Order[]
+  tickets            Ticket[]
+  messages           Message[]
+  documents          Document[]
+  documentVersions   DocumentVersion[]
+  chunks             Chunk[]
+  ingestionRuns      IngestionRun[]
+  generationRuns     GenerationRun[]
+  drafts             Draft[]
+  draftCitations     DraftCitation[]
+  outboxEvents       Outbox[]
+  auditEvents        AuditEvent[]
+  idempotencyRecords IdempotencyRecord[]
+  usageLedgers       UsageLedger[]
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  displayName  String
+  passwordHash String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(6)
+
+  memberships     Membership[]
+  sessions        Session[]
+  assignedTickets Ticket[]     @relation("TicketAssignee")
+  authoredMsgs    Message[]    @relation("MessageAuthor")
+  approvedDrafts  Draft[]      @relation("DraftApprover")
+}
+
+model Membership {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  workspaceId String   @db.Uuid
+  role        Role
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, workspaceId])
+  @@index([workspaceId, role])
+}
+
+model Session {
+  id                String    @id @default(uuid()) @db.Uuid
+  tokenHash         String    @unique
+  userId            String    @db.Uuid
+  activeWorkspaceId String    @db.Uuid
+  csrfToken         String
+  idleExpiresAt     DateTime  @db.Timestamptz(6)
+  absoluteExpiresAt DateTime  @db.Timestamptz(6)
+  revokedAt         DateTime? @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @db.Timestamptz(6)
+
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeWorkspace Workspace @relation(fields: [activeWorkspaceId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+}
+
+model Customer {
+  id             String   @id @default(uuid()) @db.Uuid
+  workspaceId    String   @db.Uuid
+  code           String?
+  displayName    String
+  syntheticEmail String
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(6)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  orders    Order[]
+  tickets   Ticket[]
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, code])
+}
+
+model Order {
+  id          String      @id @default(uuid()) @db.Uuid
+  workspaceId String      @db.Uuid
+  customerId  String      @db.Uuid
+  code        String?
+  status      OrderStatus
+  deliveredAt DateTime?   @db.Timestamptz(6)
+  eta         DateTime?   @db.Timestamptz(6)
+  version     Int         @default(1)
+  currency    String      @db.VarChar(8)
+  createdAt   DateTime    @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime    @updatedAt @db.Timestamptz(6)
+
+  workspace Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  customer  Customer    @relation(fields: [workspaceId, customerId], references: [workspaceId, id], onDelete: Restrict)
+  items     OrderItem[]
+  tickets   Ticket[]
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, code])
+  @@index([workspaceId, customerId])
+}
+
+model OrderItem {
+  id             String @id @default(uuid()) @db.Uuid
+  orderId        String @db.Uuid
+  sku            String
+  name           String
+  quantity       Int
+  unitPriceMinor Int
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}
+
+model Ticket {
+  id                   String       @id @default(uuid()) @db.Uuid
+  workspaceId          String       @db.Uuid
+  customerId           String       @db.Uuid
+  orderId              String?      @db.Uuid
+  code                 String?
+  subject              String       @db.VarChar(200)
+  status               TicketStatus @default(OPEN)
+  assigneeId           String?      @db.Uuid
+  language             String       @default("vi") @db.VarChar(8)
+  firstIssueReportedAt DateTime     @db.Timestamptz(6)
+  version              Int          @default(1)
+  resolvedReason       String?
+  closedReason         String?
+  createdAt            DateTime     @default(now()) @db.Timestamptz(6)
+  updatedAt            DateTime     @updatedAt @db.Timestamptz(6)
+
+  workspace      Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  customer       Customer        @relation(fields: [workspaceId, customerId], references: [workspaceId, id], onDelete: Restrict)
+  order          Order?          @relation(fields: [workspaceId, orderId], references: [workspaceId, id], onDelete: Restrict)
+  assignee       User?           @relation("TicketAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  messages       Message[]
+  generationRuns GenerationRun[]
+  drafts         Draft[]
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, code])
+  @@index([workspaceId, status, updatedAt, id])
+  @@index([workspaceId, assigneeId, status])
+}
+
+model Message {
+  id              String      @id @default(uuid()) @db.Uuid
+  ticketId        String      @db.Uuid
+  workspaceId     String      @db.Uuid
+  type            MessageType
+  body            String
+  authorId        String?     @db.Uuid
+  outboundDraftId String?     @unique @db.Uuid
+  receivedAt      DateTime    @db.Timestamptz(6)
+  createdAt       DateTime    @default(now()) @db.Timestamptz(6)
+
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  ticket        Ticket    @relation(fields: [workspaceId, ticketId], references: [workspaceId, id], onDelete: Cascade)
+  author        User?     @relation("MessageAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  outboundDraft Draft?    @relation("OutboundMessageDraft", fields: [outboundDraftId], references: [id], onDelete: Restrict)
+
+  @@index([ticketId, createdAt, id])
+  @@index([workspaceId, ticketId])
+}
+
+model Document {
+  id              String    @id @default(uuid()) @db.Uuid
+  workspaceId     String    @db.Uuid
+  code            String?
+  title           String
+  activeVersionId String?   @unique @db.Uuid
+  archivedAt      DateTime? @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(6)
+
+  workspace     Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  activeVersion DocumentVersion?  @relation("ActiveDocumentVersion", fields: [activeVersionId], references: [id], onDelete: SetNull)
+  versions      DocumentVersion[] @relation("DocumentVersions")
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, code])
+  @@index([workspaceId, archivedAt])
+}
+
+model DocumentVersion {
+  id                 String           @id @default(uuid()) @db.Uuid
+  documentId         String           @db.Uuid
+  workspaceId        String           @db.Uuid
+  versionNo          Int
+  fileKey            String
+  originalFilename   String
+  mimeType           String
+  sizeBytes          Int
+  contentHash        String
+  processingStatus   ProcessingStatus @default(PROCESSING)
+  errorCode          String?
+  embeddingModelId   String?
+  embeddingDimension Int?
+  createdAt          DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime         @updatedAt @db.Timestamptz(6)
+
+  workspace     Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  document      Document        @relation("DocumentVersions", fields: [workspaceId, documentId], references: [workspaceId, id], onDelete: Cascade)
+  activeForDoc  Document?       @relation("ActiveDocumentVersion")
+  chunks        Chunk[]
+  ingestionRuns IngestionRun[]
+  citations     DraftCitation[]
+
+  @@unique([documentId, versionNo])
+  @@unique([workspaceId, id])
+  @@index([workspaceId, documentId, processingStatus])
+}
+
+model Chunk {
+  id                String                 @id @default(uuid()) @db.Uuid
+  workspaceId       String                 @db.Uuid
+  documentVersionId String                 @db.Uuid
+  ordinal           Int
+  text              String
+  page              Int?
+  section           String?
+  embedding         Unsupported("vector")?
+  createdAt         DateTime               @default(now()) @db.Timestamptz(6)
+
+  workspace       Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  documentVersion DocumentVersion @relation(fields: [workspaceId, documentVersionId], references: [workspaceId, id], onDelete: Cascade)
+  citations       DraftCitation[]
+
+  @@unique([documentVersionId, ordinal])
+  @@unique([workspaceId, id])
+  @@index([workspaceId, documentVersionId])
+}
+
+model IngestionRun {
+  id                String          @id @default(uuid()) @db.Uuid
+  workspaceId       String          @db.Uuid
+  documentVersionId String          @db.Uuid
+  status            IngestionStatus @default(QUEUED)
+  attempts          Int             @default(0)
+  errorCode         String?
+  startedAt         DateTime?       @db.Timestamptz(6)
+  finishedAt        DateTime?       @db.Timestamptz(6)
+  createdAt         DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime        @updatedAt @db.Timestamptz(6)
+
+  workspace       Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  documentVersion DocumentVersion @relation(fields: [workspaceId, documentVersionId], references: [workspaceId, id], onDelete: Cascade)
+
+  @@index([workspaceId, documentVersionId, status])
+}
+
+model GenerationRun {
+  id             String           @id @default(uuid()) @db.Uuid
+  workspaceId    String           @db.Uuid
+  ticketId       String           @db.Uuid
+  ticketVersion  Int
+  kbRevision     Int
+  orderVersion   Int?
+  language       String           @default("vi") @db.VarChar(8)
+  status         GenerationStatus @default(QUEUED)
+  configSnapshot Json
+  attempts       Int              @default(0)
+  errorCode      String?
+  cancelReason   String?
+  createdAt      DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime         @updatedAt @db.Timestamptz(6)
+
+  workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  ticket       Ticket        @relation(fields: [workspaceId, ticketId], references: [workspaceId, id], onDelete: Cascade)
+  draft        Draft?
+  usageLedgers UsageLedger[]
+
+  @@index([workspaceId, ticketId, status])
+}
+
+model Draft {
+  id               String      @id @default(uuid()) @db.Uuid
+  workspaceId      String      @db.Uuid
+  runId            String?     @unique @db.Uuid
+  ticketId         String      @db.Uuid
+  origin           DraftOrigin
+  text             String
+  revision         Int         @default(1)
+  state            DraftState  @default(DRAFT)
+  ticketVersion    Int
+  kbRevision       Int
+  orderVersion     Int?
+  snapshot         Json?
+  approvalHash     String?
+  approvedById     String?     @db.Uuid
+  approvedAt       DateTime?   @db.Timestamptz(6)
+  approvedRevision Int?
+  createdAt        DateTime    @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime    @updatedAt @db.Timestamptz(6)
+
+  workspace       Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  ticket          Ticket          @relation(fields: [workspaceId, ticketId], references: [workspaceId, id], onDelete: Cascade)
+  run             GenerationRun?  @relation(fields: [runId], references: [id], onDelete: SetNull)
+  approvedBy      User?           @relation("DraftApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  citations       DraftCitation[]
+  outboundMessage Message?        @relation("OutboundMessageDraft")
+
+  @@unique([workspaceId, id])
+  @@index([workspaceId, ticketId, state])
+}
+
+model DraftCitation {
+  id                String   @id @default(uuid()) @db.Uuid
+  workspaceId       String   @db.Uuid
+  draftId           String   @db.Uuid
+  documentVersionId String   @db.Uuid
+  chunkId           String   @db.Uuid
+  supportingQuote   String
+  createdAt         DateTime @default(now()) @db.Timestamptz(6)
+
+  workspace       Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  draft           Draft           @relation(fields: [workspaceId, draftId], references: [workspaceId, id], onDelete: Cascade)
+  documentVersion DocumentVersion @relation(fields: [workspaceId, documentVersionId], references: [workspaceId, id], onDelete: Restrict)
+  chunk           Chunk           @relation(fields: [workspaceId, chunkId], references: [workspaceId, id], onDelete: Restrict)
+
+  @@index([draftId])
+}
+
+model Outbox {
+  id           String    @id @default(uuid()) @db.Uuid
+  eventType    String
+  resourceId   String    @db.Uuid
+  workspaceId  String    @db.Uuid
+  payload      Json?
+  createdAt    DateTime  @default(now()) @db.Timestamptz(6)
+  dispatchedAt DateTime? @db.Timestamptz(6)
+  attempts     Int       @default(0)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([dispatchedAt, createdAt])
+  @@index([workspaceId, resourceId])
+}
+
+model AuditEvent {
+  id          String    @id @default(uuid()) @db.Uuid
+  workspaceId String    @db.Uuid
+  actorId     String?   @db.Uuid
+  actorType   ActorType
+  action      String
+  entityType  String
+  entityId    String
+  requestId   String
+  metadata    Json
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, entityId, createdAt])
+  @@index([workspaceId, createdAt])
+}
+
+model IdempotencyRecord {
+  id             String   @id @default(uuid()) @db.Uuid
+  workspaceId    String   @db.Uuid
+  actorId        String   @db.Uuid
+  route          String
+  key            String
+  requestHash    String
+  responseStatus Int
+  responseBody   Json
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+  expiresAt      DateTime @db.Timestamptz(6)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, actorId, route, key])
+  @@index([expiresAt])
+}
+
+model UsageLedger {
+  id                  String            @id @default(uuid()) @db.Uuid
+  workspaceId         String            @db.Uuid
+  runId               String            @db.Uuid
+  attemptNo           Int
+  provider            String
+  modelId             String
+  promptTokens        Int?
+  completionTokens    Int?
+  totalTokens         Int?
+  reservedTokens      Int               @default(0)
+  isEstimated         Boolean           @default(false)
+  isMock              Boolean           @default(false)
+  latencyMs           Int?
+  estimatedCostMicros Int?
+  status              UsageLedgerStatus @default(RESERVED)
+  createdAt           DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime          @updatedAt @db.Timestamptz(6)
+
+  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  run       GenerationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, attemptNo])
+  @@index([workspaceId, createdAt])
+}

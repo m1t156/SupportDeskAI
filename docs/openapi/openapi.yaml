@@ -1,0 +1,431 @@
+openapi: 3.1.0
+info:
+  title: SupportDesk AI API
+  version: 0.1.0-m0
+  description: >
+    Draft OpenAPI contract for SupportDesk AI MVP (Blueprint §8).
+    In M0 only /api/v1/health/live and /api/v1/health/ready are implemented.
+servers:
+  - url: http://localhost:4000/api/v1
+    description: Local API server
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: sd_session
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+  schemas:
+    ErrorEnvelope:
+      type: object
+      required: [error, requestId]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            fieldErrors:
+              type: object
+              additionalProperties:
+                type: array
+                items:
+                  type: string
+        requestId:
+          type: string
+    HealthLiveResponse:
+      type: object
+      required: [data, requestId]
+      properties:
+        data:
+          type: object
+          required: [status, service, timestamp]
+          properties:
+            status:
+              type: string
+              enum: [ok]
+            service:
+              type: string
+            timestamp:
+              type: string
+              format: date-time
+        requestId:
+          type: string
+    HealthReadyResponse:
+      type: object
+      required: [data, requestId]
+      properties:
+        data:
+          type: object
+          required: [status, dependencies, timestamp]
+          properties:
+            status:
+              type: string
+              enum: [ok, unavailable]
+            dependencies:
+              type: object
+              required: [postgres, pgvector, redis]
+              properties:
+                postgres:
+                  type: string
+                  enum: [ok, unavailable]
+                pgvector:
+                  type: string
+                  enum: [ok, unavailable]
+                redis:
+                  type: string
+                  enum: [ok, unavailable]
+            timestamp:
+              type: string
+              format: date-time
+        requestId:
+          type: string
+paths:
+  /health/live:
+    get:
+      summary: Liveness probe (M0 implemented)
+      responses:
+        '200':
+          description: Process is alive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthLiveResponse'
+  /health/ready:
+    get:
+      summary: Readiness probe checking PostgreSQL, pgvector, and Redis (M0 implemented)
+      responses:
+        '200':
+          description: Dependencies ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthReadyResponse'
+        '503':
+          description: One or more dependencies unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthReadyResponse'
+  /auth/csrf:
+    get:
+      summary: Issue pre-auth or rotated CSRF token (M1)
+      responses:
+        '200':
+          description: CSRF token issued
+  /auth/login:
+    post:
+      summary: Authenticate with email and password (M1)
+      responses:
+        '200':
+          description: Authenticated session cookie set
+        '401':
+          description: Invalid credentials
+        '429':
+          description: Rate limited
+  /auth/logout:
+    post:
+      summary: Revoke active session (M1)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      responses:
+        '204':
+          description: Logged out
+  /me:
+    get:
+      summary: Current authenticated user and active workspace membership (M1)
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Active membership details
+  /tickets:
+    get:
+      summary: List workspace-scoped tickets with cursor pagination (M1)
+      responses:
+        '200':
+          description: Paginated ticket list
+    post:
+      summary: Create ticket with initial inbound message (M1)
+      responses:
+        '201':
+          description: Ticket created in OPEN status
+  /tickets/{id}:
+    get:
+      summary: Get workspace-scoped ticket detail (M1)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Ticket detail
+        '404':
+          description: Not found in workspace
+    patch:
+      summary: Update ticket subject or reassign (M1)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Updated ticket
+  /tickets/{id}/claim:
+    post:
+      summary: Claim OPEN unassigned ticket (M1)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Claimed
+  /tickets/{id}/order:
+    patch:
+      summary: Link order belonging to same customer and workspace (M1)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Order linked
+  /tickets/{id}/messages:
+    post:
+      summary: Add INBOUND or INTERNAL_NOTE message (M1)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '201':
+          description: Message recorded
+  /tickets/{id}/resolve:
+    post:
+      summary: Resolve ticket with mandatory reason (M1)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Ticket resolved
+  /tickets/{id}/close:
+    post:
+      summary: ADMIN close resolved ticket (M1)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Ticket closed
+  /orders/{id}:
+    get:
+      summary: Get workspace-scoped order detail (M1)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Order detail
+  /tickets/{id}/drafts:
+    post:
+      summary: Create manual draft (M2)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '201':
+          description: Draft created
+  /drafts/{id}:
+    patch:
+      summary: Edit draft text and reset approval (M2)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Draft updated
+  /drafts/{id}/approve:
+    post:
+      summary: Approve draft revision with SHA-256 hash (M2)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Draft approved
+  /drafts/{id}/send:
+    post:
+      summary: Idempotent simulated send creating outbound message (M2)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '201':
+          description: Outbound message created
+  /documents:
+    get:
+      summary: List workspace documents (M3)
+      responses:
+        '200':
+          description: Document list
+    post:
+      summary: ADMIN upload policy document for ingestion (M3)
+      responses:
+        '202':
+          description: Ingestion queued
+  /document-versions/{id}:
+    get:
+      summary: Get document version metadata and processing status (M3)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Version metadata
+  /document-versions/{id}/source:
+    get:
+      summary: Authorized source file stream (M3)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Source bytes
+  /ingestion-runs/{id}:
+    get:
+      summary: Poll ingestion run status (M3)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Run status
+  /documents/{id}/publish:
+    post:
+      summary: ADMIN atomically publish READY document version (M3)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Published
+  /documents/{id}/archive:
+    post:
+      summary: ADMIN archive document (M3)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Archived
+  /tickets/{id}/generations:
+    post:
+      summary: Queue AI draft generation run (M3/M4)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '202':
+          description: Generation queued
+  /generation-runs/{id}:
+    get:
+      summary: Poll generation run status (M3/M4)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Generation run status
+  /audit-events:
+    get:
+      summary: List workspace audit events (M2)
+      responses:
+        '200':
+          description: Audit events
+  /metrics/ai:
+    get:
+      summary: ADMIN AI usage and latency metrics (M4)
+      responses:
+        '200':
+          description: Metrics summary
+

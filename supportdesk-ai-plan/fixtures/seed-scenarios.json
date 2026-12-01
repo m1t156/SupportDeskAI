@@ -1,0 +1,279 @@
+{
+  "version": "1.0",
+  "synthetic": true,
+  "test_clock_utc": "2026-12-01T03:00:00Z",
+  "notes": [
+    "Symbolic codes map to UUIDs in seed script.",
+    "Passwords must be supplied through env, never persisted here.",
+    "No real customer data.",
+    "Use test clock only in test/eval; demo reset is environment guarded."
+  ],
+  "workspaces": [
+    {
+      "code": "WS-A",
+      "name": "Demo Shop A"
+    },
+    {
+      "code": "WS-B",
+      "name": "Demo Shop B"
+    }
+  ],
+  "users": [
+    {
+      "code": "ADMIN_A",
+      "email": "admin_a@supportdesk.invalid",
+      "workspace": "WS-A",
+      "role": "ADMIN",
+      "password_env": "DEMO_SEED_PASSWORD"
+    },
+    {
+      "code": "AGENT_A",
+      "email": "agent_a@supportdesk.invalid",
+      "workspace": "WS-A",
+      "role": "AGENT",
+      "password_env": "DEMO_SEED_PASSWORD"
+    },
+    {
+      "code": "AGENT_A2",
+      "email": "agent_a2@supportdesk.invalid",
+      "workspace": "WS-A",
+      "role": "AGENT",
+      "password_env": "DEMO_SEED_PASSWORD"
+    },
+    {
+      "code": "AGENT_B",
+      "email": "agent_b@supportdesk.invalid",
+      "workspace": "WS-B",
+      "role": "AGENT",
+      "password_env": "DEMO_SEED_PASSWORD"
+    }
+  ],
+  "customers": [
+    {
+      "code": "C-A-01",
+      "workspace": "WS-A",
+      "name": "Khách mẫu An",
+      "email": "c-a-01@customer.invalid"
+    },
+    {
+      "code": "C-A-02",
+      "workspace": "WS-A",
+      "name": "Khách mẫu Bình",
+      "email": "c-a-02@customer.invalid"
+    },
+    {
+      "code": "C-B-01",
+      "workspace": "WS-B",
+      "name": "Khách mẫu Chi",
+      "email": "c-b-01@customer.invalid"
+    }
+  ],
+  "orders": [
+    {
+      "code": "O-A-01",
+      "workspace": "WS-A",
+      "customer": "C-A-01",
+      "status": "DELIVERED",
+      "deliveredAt": "2026-11-29T03:00:00Z",
+      "version": 1,
+      "currency": "VND",
+      "items": [
+        {
+          "sku": "SKU-CUP",
+          "name": "Cốc mẫu",
+          "quantity": 3,
+          "unitPriceMinor": 25000
+        }
+      ],
+      "eta": null
+    },
+    {
+      "code": "O-A-02",
+      "workspace": "WS-A",
+      "customer": "C-A-01",
+      "status": "DELIVERED",
+      "deliveredAt": "2026-11-29T02:59:59Z",
+      "version": 1,
+      "currency": "VND",
+      "items": [
+        {
+          "sku": "SKU-CUP",
+          "name": "Cốc mẫu",
+          "quantity": 3,
+          "unitPriceMinor": 25000
+        }
+      ],
+      "eta": null
+    },
+    {
+      "code": "O-A-03",
+      "workspace": "WS-A",
+      "customer": "C-A-01",
+      "status": "DELIVERED",
+      "deliveredAt": "2026-11-24T03:00:00Z",
+      "version": 1,
+      "currency": "VND",
+      "items": [
+        {
+          "sku": "SKU-CUP",
+          "name": "Cốc mẫu",
+          "quantity": 3,
+          "unitPriceMinor": 25000
+        }
+      ],
+      "eta": null
+    },
+    {
+      "code": "O-A-04",
+      "workspace": "WS-A",
+      "customer": "C-A-01",
+      "status": "DELIVERED",
+      "deliveredAt": "2026-11-24T02:59:59Z",
+      "version": 1,
+      "currency": "VND",
+      "items": [
+        {
+          "sku": "SKU-CUP",
+          "name": "Cốc mẫu",
+          "quantity": 3,
+          "unitPriceMinor": 25000
+        }
+      ],
+      "eta": null
+    },
+    {
+      "code": "O-A-05",
+      "workspace": "WS-A",
+      "customer": "C-A-01",
+      "status": "SHIPPED",
+      "deliveredAt": null,
+      "version": 1,
+      "currency": "VND",
+      "items": [
+        {
+          "sku": "SKU-CUP",
+          "name": "Cốc mẫu",
+          "quantity": 3,
+          "unitPriceMinor": 25000
+        }
+      ],
+      "eta": null
+    },
+    {
+      "code": "O-A-OTHER",
+      "workspace": "WS-A",
+      "customer": "C-A-02",
+      "status": "DELIVERED",
+      "deliveredAt": "2026-11-30T03:00:00Z",
+      "version": 1,
+      "currency": "VND",
+      "items": [
+        {
+          "sku": "SKU-CUP",
+          "name": "Cốc mẫu",
+          "quantity": 3,
+          "unitPriceMinor": 25000
+        }
+      ],
+      "eta": null
+    },
+    {
+      "code": "O-B-01",
+      "workspace": "WS-B",
+      "customer": "C-B-01",
+      "status": "DELIVERED",
+      "deliveredAt": "2026-11-30T03:00:00Z",
+      "version": 1,
+      "currency": "VND",
+      "items": [
+        {
+          "sku": "SKU-CUP",
+          "name": "Cốc mẫu",
+          "quantity": 3,
+          "unitPriceMinor": 25000
+        }
+      ],
+      "eta": null
+    },
+    {
+      "code": "O-A-RECENT",
+      "workspace": "WS-A",
+      "customer": "C-A-01",
+      "status": "DELIVERED",
+      "deliveredAt": "2026-12-01T01:00:00Z",
+      "version": 1,
+      "currency": "VND",
+      "items": [
+        {
+          "sku": "SKU-CUP",
+          "name": "Cốc mẫu",
+          "quantity": 3,
+          "unitPriceMinor": 25000
+        }
+      ],
+      "eta": null
+    }
+  ],
+  "tickets": [
+    {
+      "code": "T-MISSING-48H",
+      "workspace": "WS-A",
+      "customer": "C-A-01",
+      "order": "O-A-01",
+      "subject": "T-MISSING-48H",
+      "status": "OPEN",
+      "assignee": null,
+      "version": 1,
+      "language": "vi",
+      "initialInbound": {
+        "body": "Đơn của tôi thiếu cốc. Tôi đặt3 cốc mãSKU-CUP nhưng chỉ nhận1.",
+        "receivedAt": "2026-12-01T03:00:00Z"
+      }
+    },
+    {
+      "code": "T-MISSING-LATE",
+      "workspace": "WS-A",
+      "customer": "C-A-01",
+      "order": "O-A-02",
+      "subject": "T-MISSING-LATE",
+      "status": "OPEN",
+      "assignee": null,
+      "version": 1,
+      "language": "vi",
+      "initialInbound": {
+        "body": "Đơn tôi thiếu1 cốcSKU-CUP, tôi nhận2 trên3.",
+        "receivedAt": "2026-12-01T03:00:00Z"
+      }
+    },
+    {
+      "code": "T-RETURN-7D",
+      "workspace": "WS-A",
+      "customer": "C-A-01",
+      "order": "O-A-03",
+      "subject": "T-RETURN-7D",
+      "status": "OPEN",
+      "assignee": null,
+      "version": 1,
+      "language": "vi",
+      "initialInbound": {
+        "body": "Tôi đổi ý, hàng còn nguyên chưa mở/chưa dùng.",
+        "receivedAt": "2026-12-01T03:00:00Z"
+      }
+    },
+    {
+      "code": "T-NOT-DELIVERED",
+      "workspace": "WS-A",
+      "customer": "C-A-01",
+      "order": "O-A-05",
+      "subject": "T-NOT-DELIVERED",
+      "status": "OPEN",
+      "assignee": null,
+      "version": 1,
+      "language": "vi",
+      "initialInbound": {
+        "body": "Đơn chưa đến, bao giờ giao?",
+        "receivedAt": "2026-12-01T03:00:00Z"
+      }
+    }
+  ]
+}

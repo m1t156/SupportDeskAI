@@ -1,0 +1,51 @@
+{
+  "name": "supportdesk-ai",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "npm@11.4.2",
+  "engines": {
+    "node": ">=20.19.0 <21 || >=22.12.0",
+    "npm": ">=10.0.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate deploy",
+    "db:migrate:dev": "prisma migrate dev",
+    "db:validate": "prisma validate",
+    "build:packages": "npm run build --workspace=@supportdesk/contracts --workspace=@supportdesk/domain --workspace=@supportdesk/ai --workspace=@supportdesk/db",
+    "build": "npm run build:packages && npm run build --workspace=@supportdesk/api --workspace=@supportdesk/worker --workspace=@supportdesk/web",
+    "typecheck": "npm run build:packages && npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "test": "vitest run tests/unit tests/api/health.test.ts",
+    "test:integration": "vitest run tests/api/readiness.integration.test.ts",
+    "dev:api": "npm run dev --workspace=@supportdesk/api",
+    "dev:worker": "npm run dev --workspace=@supportdesk/worker",
+    "dev:web": "npm run dev --workspace=@supportdesk/web"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "dotenv": "18.0.10",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.1",
+    "@types/node": "20.19.43",
+    "@types/pg": "8.23.1",
+    "@types/supertest": "7.2.1",
+    "eslint": "10.16.0",
+    "eslint-config-next": "16.4.6",
+    "prisma": "7.10.1",
+    "supertest": "7.3.2",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "4.1.12"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "@supportdesk/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@supportdesk/ai": "0.1.0",
+    "@supportdesk/contracts": "0.1.0",
+    "@supportdesk/db": "0.1.0",
+    "@supportdesk/domain": "0.1.0",
+    "dotenv": "18.0.10",
+    "express": "5.3.0",
+    "ioredis": "6.1.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6"
+  }
+}
+
