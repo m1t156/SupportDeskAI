@@ -1,20 +1,30 @@
+'use client';
+
+import { useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import type { MeDto } from '@supportdesk/contracts';
+import { apiRequest } from '../lib/api-client';
+
 export default function HomePage() {
+  const router = useRouter();
+
+  useEffect(() => {
+    let active = true;
+    apiRequest<MeDto>('/me').then((res) => {
+      if (!active) return;
+      router.replace(res.ok ? '/tickets' : '/login');
+    });
+    return () => {
+      active = false;
+    };
+  }, [router]);
+
   return (
-    <main>
-      <h1>SupportDesk AI</h1>
-      <p>
-        Trạng thái: <strong>M0 Setup &amp; Contracts</strong> (chưa triển khai giao diện
-        nghiệp vụ M1–M5).
-      </p>
-      <ul>
-        <li>
-          API liveness: <code>GET /api/v1/health/live</code>
-        </li>
-        <li>
-          API readiness: <code>GET /api/v1/health/ready</code>
-        </li>
-      </ul>
+    <main className="container">
+      <div className="card">
+        <h1>SupportDesk AI</h1>
+        <p>Đang kiểm tra phiên đăng nhập...</p>
+      </div>
     </main>
   );
 }
-

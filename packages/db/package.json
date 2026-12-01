@@ -18,6 +18,8 @@
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
+    "@supportdesk/contracts": "0.1.0",
+    "@supportdesk/domain": "0.1.0",
     "pg": "8.23.1"
   }
 }

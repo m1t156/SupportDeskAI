@@ -1,6 +1,11 @@
-import 'dotenv/config';
+import fs from 'node:fs';
+import path from 'node:path';
+import dotenv from 'dotenv';
 import { Redis } from 'ioredis';
 import { checkDatabaseReadiness, createPrismaClient } from '@supportdesk/db';
+
+const rootEnv = path.resolve(process.cwd(), '../../.env');
+dotenv.config({ path: fs.existsSync(rootEnv) ? rootEnv : undefined });
 
 const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
 const prisma = createPrismaClient(

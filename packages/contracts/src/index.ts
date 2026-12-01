@@ -1,5 +1,27 @@
 import { z } from 'zod';
 
+export function codePointLength(input: string): number {
+  let count = 0;
+  for (const _ of input) {
+    count += 1;
+  }
+  return count;
+}
+
+export function trimAndCountCodePoints(input: string): { trimmed: string; length: number } {
+  const trimmed = input.trim();
+  return { trimmed, length: codePointLength(trimmed) };
+}
+
+function trimmedCodePointString(min: number, max: number, label: string) {
+  return z
+    .string()
+    .transform((v) => v.trim())
+    .refine((v) => codePointLength(v) >= min && codePointLength(v) <= max, {
+      message: `${label} must be between ${min} and ${max} characters.`,
+    });
+}
+
 export const RoleSchema = z.enum(['ADMIN', 'AGENT']);
 export type Role = z.infer<typeof RoleSchema>;
 
@@ -112,6 +134,191 @@ export const HealthReadySchema = z.object({
 });
 export type HealthReady = z.infer<typeof HealthReadySchema>;
 
+// --- M1 Auth & Core Desk Contracts ---
+
+export const LoginInputSchema = z
+  .object({
+    email: z.string().trim().email(),
+    password: z.string().min(1).max(200),
+  })
+  .strict();
+export type LoginInput = z.infer<typeof LoginInputSchema>;
+
+export const MeDtoSchema = z.object({
+  user: z.object({
+    id: z.string().uuid(),
+    email: z.string().email(),
+    displayName: z.string(),
+  }),
+  workspace: z.object({
+    id: z.string().uuid(),
+    code: z.string(),
+    name: z.string(),
+  }),
+  role: RoleSchema,
+});
+export type MeDto = z.infer<typeof MeDtoSchema>;
+
+export const ListTicketsQuerySchema = z.object({
+  status: TicketStatusSchema.optional(),
+  assigneeId: z.string().uuid().optional(),
+  q: z.string().trim().max(150).optional(),
+  cursor: z.string().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+export type ListTicketsQuery = z.infer<typeof ListTicketsQuerySchema>;
+
+export const CreateTicketInputSchema = z
+  .object({
+    customerId: z.string().uuid(),
+    subject: trimmedCodePointString(5, 150, 'Subject'),
+    body: trimmedCodePointString(1, 10000, 'Body'),
+    receivedAt: z.string().datetime({ offset: true }),
+    language: LanguageSchema.default('vi'),
+  })
+  .strict();
+export type CreateTicketInput = z.infer<typeof CreateTicketInputSchema>;
+
+export const ClaimTicketInputSchema = z
+  .object({
+    expectedVersion: z.number().int().positive(),
+  })
+  .strict();
+export type ClaimTicketInput = z.infer<typeof ClaimTicketInputSchema>;
+
+export const UpdateTicketInputSchema = z
+  .object({
+    expectedVersion: z.number().int().positive(),
+    subject: trimmedCodePointString(5, 150, 'Subject').optional(),
+    assigneeId: z.string().uuid().nullable().optional(),
+  })
+  .strict()
+  .refine((v) => v.subject !== undefined || v.assigneeId !== undefined, {
+    message: 'At least one of subject or assigneeId must be provided.',
+  });
+export type UpdateTicketInput = z.infer<typeof UpdateTicketInputSchema>;
+
+export const LinkOrderInputSchema = z
+  .object({
+    expectedVersion: z.number().int().positive(),
+    orderId: z.string().uuid(),
+  })
+  .strict();
+export type LinkOrderInput = z.infer<typeof LinkOrderInputSchema>;
+
+export const CreateMessageInputSchema = z
+  .object({
+    expectedVersion: z.number().int().positive(),
+    type: z.enum(['INBOUND', 'INTERNAL_NOTE']),
+    body: trimmedCodePointString(1, 10000, 'Message body'),
+    receivedAt: z.string().datetime({ offset: true }).optional(),
+  })
+  .strict();
+export type CreateMessageInput = z.infer<typeof CreateMessageInputSchema>;
+
+export const ResolveTicketInputSchema = z
+  .object({
+    expectedVersion: z.number().int().positive(),
+    reason: trimmedCodePointString(1, 500, 'Resolve reason'),
+  })
+  .strict();
+export type ResolveTicketInput = z.infer<typeof ResolveTicketInputSchema>;
+
+export const CloseTicketInputSchema = z
+  .object({
+    expectedVersion: z.number().int().positive(),
+    reason: trimmedCodePointString(1, 500, 'Close reason'),
+  })
+  .strict();
+export type CloseTicketInput = z.infer<typeof CloseTicketInputSchema>;
+
+export const PolicyEligibilitySchema = z.enum([
+  'WITHIN_WINDOW',
+  'OUTSIDE_WINDOW',
+  'NEEDS_FACTS',
+]);
+export type PolicyEligibility = z.infer<typeof PolicyEligibilitySchema>;
+
+export interface OrderItemDto {
+  id: string;
+  sku: string;
+  name: string;
+  quantity: number;
+  unitPriceMinor: number;
+  subtotalMinor: number;
+}
+
+export interface OrderDetailDto {
+  id: string;
+  code: string | null;
+  customerId: string;
+  status: OrderStatus;
+  deliveredAt: string | null;
+  eta: string | null;
+  version: number;
+  currency: string;
+  totalMinor: number;
+  items: OrderItemDto[];
+}
+
+export interface RuleEvaluationDto {
+  missingOrDamaged48h: PolicyEligibility;
+  changeOfMind7d: PolicyEligibility;
+  elapsedHours: number | null;
+  contradiction: string | null;
+  missingFacts: string[];
+}
+
+export interface CustomerSummaryDto {
+  id: string;
+  code: string | null;
+  displayName: string;
+  syntheticEmail: string;
+}
+
+export interface WorkspaceMemberDto {
+  userId: string;
+  email: string;
+  displayName: string;
+  role: Role;
+}
+
+export interface MessageDto {
+  id: string;
+  type: MessageType;
+  body: string;
+  authorId: string | null;
+  authorName: string | null;
+  receivedAt: string;
+  createdAt: string;
+}
+
+export interface TicketSummaryDto {
+  id: string;
+  code: string | null;
+  subject: string;
+  status: TicketStatus;
+  language: Language;
+  version: number;
+  firstIssueReportedAt: string;
+  updatedAt: string;
+  createdAt: string;
+  customer: CustomerSummaryDto;
+  assignee: { id: string; displayName: string; email: string } | null;
+  orderId: string | null;
+  orderCode: string | null;
+}
+
+export interface TicketDetailDto extends TicketSummaryDto {
+  resolvedReason: string | null;
+  closedReason: string | null;
+  order: OrderDetailDto | null;
+  ruleEvaluation: RuleEvaluationDto;
+  messages: MessageDto[];
+}
+
+// --- AI Output Contracts (M3/M4) ---
+
 export const AiCategorySchema = z.enum([
   'MISSING_ITEM',
   'DAMAGED_ITEM',
@@ -140,4 +347,3 @@ export const AiDraftOutputSchema = z.object({
   riskFlags: z.array(z.string()),
 });
 export type AiDraftOutput = z.infer<typeof AiDraftOutputSchema>;
-

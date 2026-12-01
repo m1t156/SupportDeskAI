@@ -5,7 +5,7 @@ Ngày tạo: 01/12/2026. Bộ tài liệu đã được soạn; ứng dụng ch�
 | Milestone | Trạng thái | Commit | Evidence / blocker |
 |---|---|---|---|
 | M0 Setup | DONE | e447986 (fix migration encoding + STATUS) | Build/lint/typecheck/unit/clean-install/migrate/DB+Redis readiness PASS |
-| M1 Core Desk | TODO | — | — |
+| M1 Core Desk | DONE | main (M1 Core Desk) | Retest PASS (15 unit/contract + 12 DB integration + build + user manual walkthrough); xem `docs/qa/test-summary.md` |
 | M2 Review workflow | TODO | — | — |
 | M3 Knowledge + mock | TODO | — | — |
 | M4 Live AI + eval | TODO | — | Cần chọn provider và cấu hình secret/budget |
@@ -16,7 +16,7 @@ Các trạng thái: TODO, IN_PROGRESS, BLOCKED, DONE. Chỉ DONE khi có bằng 
 ## Quyết định cần ghi khi triển khai
 
 - [x] ADR-001: phiên bản runtime/packages/containers và structure (`docs/adr/ADR-001-stack-and-structure.md`).
-- [ ] ADR-002: session/CSRF + authorization và schema constraints.
+- [x] ADR-002: session/CSRF + authorization và schema constraints (`docs/adr/ADR-002-auth-csrf-workspace-and-invariants.md`).
 - [ ] ADR-003: provider/model/embedding dimension/pricing snapshot.
 - [ ] ADR-004: retrieval baseline, chunking và kết quả dev eval.
 - [ ] ADR-005: môi trường deploy, backup, secret và demo cost controls.
@@ -50,3 +50,27 @@ Sau mỗi milestone thêm: ngày; commit; phạm vi; test đã chạy; actual re
   - `npm run test:integration`: PASS (`tests/api/readiness.integration.test.ts` 1/1 — `/api/v1/health/ready` trả `200`).
   - `npx tsx apps/worker/src/index.ts --check-once`: PASS (`postgres: ok`, `pgvector: ok`, `redis: ok`, exit 0).
 - **Việc tiếp theo:** Chuyển sang **M1 (Auth, RBAC, Workspace Isolation, Ticket CRUD, Seed)**.
+
+### 2026-12-01 — M1 Core Desk (Auth, Workspace Isolation, Ticket CRUD, Order Link, Seed, UI)
+- **Phạm vi:** ADR-002 invariants, `packages/contracts` M1 schemas & code-point checks, `packages/domain` deterministic 48h/7d policy window rules & transitions & `scrypt` password hashing, `packages/db` workspace-scoped `AuthRepository` & `TicketRepository`, Express routes (`/auth/csrf`, `/auth/login`, `/auth/logout`, `/me`, `/customers`, `/members`, `/orders`, `/orders/:id`, `/tickets`, `/tickets/:id`, `/claim`, `/order`, `/messages`, `/resolve`, `/close`), `prisma/seed.ts` (đọc `DEMO_SEED_PASSWORD` từ env, từ chối production), Core Desk UI (`/login`, `/tickets`, `/tickets/[id]`). Không có LLM trong M1.
+- **Lệnh đã chạy & kết quả thực:**
+  - `npm run lint`: PASS (`0` errors, `0` warnings).
+  - `npm run typecheck`: PASS (toàn bộ 7 workspaces).
+  - `npm test`: PASS (`3` files, `15/15` tests — rules/48h/7d boundaries, code points, state transitions, production seed guard, health contract).
+  - `npm run test:integration`: PASS (`2` files, `12/12` tests trên PostgreSQL 17 + Redis thật — R01 login/401/rate-limit/logout/idle+absolute cap/CSRF+Origin, R02 cross-workspace 404 & spoofed workspaceId, R03 tie-break cursor pagination 25 tickets, R04 concurrent claim 200+409, state transitions, reopen, ADMIN-only close, CLOSED 409, R05 internal note, R06 order customer mismatch 422 & cross-workspace 404).
+  - `npm run build`: PASS (`packages/*`, `apps/api`, `apps/worker`, `apps/web` Next.js 16.4.6).
+- **Hạn chế:** Phần UI E2E tự động (Playwright) thuộc M5; hiện tại đang chờ user chạy manual walkthrough trên UI/API trước khi chuyển M1 sang `DONE`.
+- **Việc tiếp theo:** User chạy luồng manual M1; sau khi xác nhận đạt gate thì đánh dấu M1 `DONE` và chuyển sang **M2 (Manual draft, revision, approval hash, stale context, idempotent send, audit)**.
+
+### 2026-12-01 — M1 Retest & Chốt cổng (RUN-2026-12-01-M1)
+- **Phạm vi:** User hoàn tất kiểm thử thủ công 7 bài thực hành (tất cả PASS) + Agent retest toàn bộ automated suite trên PostgreSQL (`pgvector/pgvector:0.8.7-pg17`) và Redis (`redis:7.4-alpine`) thật.
+- **Lệnh retest & kết quả thực:**
+  - `docker compose -f infra/docker-compose.yml up -d`: PASS (`supportdesk-postgres`, `supportdesk-redis` Running).
+  - `npm run lint`: PASS (`0` errors, `0` warnings).
+  - `npm run typecheck`: PASS (7 workspaces).
+  - `npm test`: PASS (`3` files, `15/15` tests).
+  - `npm run test:integration`: PASS (`2` files, `12/12` tests).
+  - `npm run build`: PASS (`packages/*`, `api`, `worker`, `web`).
+  - `npm run db:reset`: PASS (`21` symbolic codes mapped).
+- **Evidence QA:** [docs/qa/test-summary.md](../../docs/qa/test-summary.md) (`26/26` cases trong scope đầy đủ M1 PASS; `TC-007` và phần prompt của `TC-021` cùng `TC-029..TC-066` ghi `NOT_RUN` cho M2–M5), [TEST_EXECUTION.md](../../docs/qa/test-runs/RUN-2026-12-01-M1/TEST_EXECUTION.md).
+- **Việc tiếp theo:** Chuyển sang **M2 (Review workflow: manual draft, revision, approval hash, stale context, idempotent send, audit)**.

@@ -3,8 +3,8 @@ import type { ReactNode } from 'react';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'SupportDesk AI — M0 Setup Shell',
-  description: 'Modular monolith setup and contract verification shell.',
+  title: 'SupportDesk AI — Core Desk',
+  description: 'Workspace-scoped customer support desk MVP.',
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -14,4 +14,3 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     </html>
   );
 }
-

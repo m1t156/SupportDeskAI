@@ -249,6 +249,24 @@ paths:
       responses:
         '200':
           description: Ticket closed
+  /customers:
+    get:
+      summary: List workspace-scoped customers for internal ticket creation (M1)
+      responses:
+        '200':
+          description: Scoped customer list
+  /members:
+    get:
+      summary: List active workspace members for filtering and ADMIN assignment (M1)
+      responses:
+        '200':
+          description: Scoped member list
+  /orders:
+    get:
+      summary: List workspace-scoped orders optionally filtered by customerId (M1)
+      responses:
+        '200':
+          description: Scoped order list
   /orders/{id}:
     get:
       summary: Get workspace-scoped order detail (M1)

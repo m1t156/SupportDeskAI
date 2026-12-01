@@ -1,7 +1,12 @@
-import 'dotenv/config';
+import fs from 'node:fs';
+import path from 'node:path';
+import dotenv from 'dotenv';
 import { Redis } from 'ioredis';
 import { checkDatabaseReadiness, createPrismaClient } from '@supportdesk/db';
 import { createApp } from './app.js';
+
+const rootEnv = path.resolve(process.cwd(), '../../.env');
+dotenv.config({ path: fs.existsSync(rootEnv) ? rootEnv : undefined });
 
 const port = Number(process.env.API_PORT ?? 4000);
 const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
@@ -22,6 +27,7 @@ redis.on('error', () => {
 });
 
 const app = createApp({
+  prisma,
   checkDb: () => checkDatabaseReadiness(prisma),
   checkRedis: async () => {
     try {
@@ -50,4 +56,3 @@ async function shutdown(signal: string) {
 
 process.on('SIGINT', () => void shutdown('SIGINT'));
 process.on('SIGTERM', () => void shutdown('SIGTERM'));
-

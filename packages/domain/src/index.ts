@@ -1,36 +1,10 @@
-import type { ErrorCode } from '@supportdesk/contracts';
+import { codePointLength, trimAndCountCodePoints } from '@supportdesk/contracts';
+import { AppError } from './errors.js';
 
-export class AppError extends Error {
-  public readonly statusCode: number;
-  public readonly code: ErrorCode;
-  public readonly fieldErrors?: Record<string, string[]>;
-
-  constructor(options: {
-    statusCode: number;
-    code: ErrorCode;
-    message: string;
-    fieldErrors?: Record<string, string[]>;
-  }) {
-    super(options.message);
-    this.name = 'AppError';
-    this.statusCode = options.statusCode;
-    this.code = options.code;
-    this.fieldErrors = options.fieldErrors;
-  }
-}
-
-export function codePointLength(input: string): number {
-  let count = 0;
-  for (const _ of input) {
-    count += 1;
-  }
-  return count;
-}
-
-export function trimAndCountCodePoints(input: string): { trimmed: string; length: number } {
-  const trimmed = input.trim();
-  return { trimmed, length: codePointLength(trimmed) };
-}
+export { AppError, codePointLength, trimAndCountCodePoints };
+export * from './rules.js';
+export * from './ticket-transitions.js';
+export * from './password.js';
 
 export function calculateLineSubtotalMinor(quantity: number, unitPriceMinor: number): number {
   if (!Number.isInteger(quantity) || quantity <= 0) {
@@ -57,4 +31,3 @@ export interface Clock {
 export const systemClock: Clock = {
   now: () => new Date(),
 };
-
