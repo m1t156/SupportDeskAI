@@ -1,17 +1,17 @@
-﻿requirement,case_ids,implementation_status,execution_status,evidence
-R01,TC-001;TC-002;TC-003;TC-004;TC-005;TC-006,TODO,NOT_RUN,
-R02,TC-007;TC-008;TC-009;TC-010,TODO,NOT_RUN,
-R03,TC-011;TC-012;TC-013;TC-014,TODO,NOT_RUN,
-R04,TC-015;TC-016;TC-017;TC-018;TC-019;TC-020,TODO,NOT_RUN,
-R05,TC-021,TODO,NOT_RUN,
-R06,TC-022;TC-023;TC-024;TC-025;TC-026;TC-027;TC-028,TODO,NOT_RUN,
-R07,TC-029;TC-030;TC-031;TC-032,TODO,NOT_RUN,
-R08,TC-033;TC-034;TC-035,TODO,NOT_RUN,
-R09,TC-036;TC-037,TODO,NOT_RUN,
-R10,TC-038;TC-039;TC-040;TC-041,TODO,NOT_RUN,
-R11,TC-042;TC-043;TC-044;TC-045;TC-046;TC-047;TC-048;TC-049;TC-050,TODO,NOT_RUN,
-R12,TC-051;TC-052;TC-053;TC-054;TC-055,TODO,NOT_RUN,
-R13,TC-056;TC-057,TODO,NOT_RUN,
-R14,TC-058;TC-059;TC-060,TODO,NOT_RUN,
-R15,TC-061;TC-062;TC-063,TODO,NOT_RUN,
-R16,TC-064;TC-065;TC-066,TODO,NOT_RUN,
+requirement,case_ids,implementation_status,execution_status,evidence
+R01,TC-001;TC-002;TC-003;TC-004;TC-005;TC-006,DONE,PASS,tests/api/m1-core-desk.integration.test.ts; tests/e2e/journeys.spec.ts (E2E01;E2E02); docs/qa/test-runs/RUN-2026-12-01-M1/TEST_EXECUTION.md
+R02,TC-007;TC-008;TC-009;TC-010,DONE,PASS,tests/api/m1-core-desk.integration.test.ts; tests/api/m3-knowledge-and-mock-ai.integration.test.ts; tests/e2e/journeys.spec.ts (E2E03;E2E04)
+R03,TC-011;TC-012;TC-013;TC-014,DONE,PASS,tests/api/m1-core-desk.integration.test.ts; tests/unit/m1-rules-and-transitions.test.ts; tests/e2e/journeys.spec.ts (E2E01)
+R04,TC-015;TC-016;TC-017;TC-018;TC-019;TC-020,DONE,PASS,tests/api/m1-core-desk.integration.test.ts; tests/unit/m1-rules-and-transitions.test.ts; tests/e2e/journeys.spec.ts (E2E01;E2E10;E2E11)
+R05,TC-021,DONE,PASS,tests/api/m3-knowledge-and-mock-ai.integration.test.ts; docs/qa/test-runs/RUN-2026-12-01-M3/TEST_EXECUTION.md
+R06,TC-022;TC-023;TC-024;TC-025;TC-026;TC-027;TC-028,DONE,PASS,tests/api/m1-core-desk.integration.test.ts; tests/unit/m1-rules-and-transitions.test.ts; tests/unit/m4-provider-rules-budget.test.ts
+R07,TC-029;TC-030;TC-031;TC-032,DONE,PASS,tests/unit/m3-ingestion-and-mock.test.ts; tests/api/m3-knowledge-and-mock-ai.integration.test.ts; tests/e2e/journeys.spec.ts (E2E05)
+R08,TC-033;TC-034;TC-035,DONE,PASS,tests/api/m3-knowledge-and-mock-ai.integration.test.ts; tests/e2e/journeys.spec.ts (E2E05;E2E08)
+R09,TC-036;TC-037,DONE,PASS,tests/api/m3-knowledge-and-mock-ai.integration.test.ts; tests/api/m4-pgvector-budget-eval.integration.test.ts; tests/e2e/journeys.spec.ts (E2E06)
+R10,TC-038;TC-039;TC-040;TC-041,DONE,PASS,tests/api/m3-knowledge-and-mock-ai.integration.test.ts; tests/unit/m4-provider-rules-budget.test.ts; tests/e2e/journeys.spec.ts (E2E06)
+R11,TC-042;TC-043;TC-044;TC-045;TC-046;TC-047;TC-048;TC-049;TC-050,DONE,PASS,tests/unit/m2-draft-logic.test.ts; tests/api/m2-review-workflow.integration.test.ts; tests/e2e/journeys.spec.ts (E2E01;E2E07;E2E08)
+R12,TC-051;TC-052;TC-053;TC-054;TC-055,DONE,PASS,tests/api/m3-knowledge-and-mock-ai.integration.test.ts; tests/api/m4-pgvector-budget-eval.integration.test.ts; tests/unit/m4-provider-rules-budget.test.ts
+R13,TC-056;TC-057,DONE,PASS,tests/api/m2-review-workflow.integration.test.ts; tests/api/m5-metrics-audit.integration.test.ts; tests/unit/m5-metrics-and-redaction.test.ts
+R14,TC-058;TC-059;TC-060,DONE,PASS,tests/e2e/journeys.spec.ts (E2E09;E2E11;E2E12); docs/qa/test-summary.md
+R15,TC-061;TC-062;TC-063,DONE,PASS,.github/workflows/ci.yml; tests/e2e/journeys.spec.ts (12/12 x3 runs); docs/qa/test-summary.md
+R16,TC-064;TC-065;TC-066,DONE,PASS,docs/qa/AI_EVAL_REPORT_M4.md; docs/qa/test-runs/LIVE_EVAL_HOLDOUT_1796190633773.json; evals/run-eval.ts
