@@ -8,8 +8,8 @@ Ngày tạo: 01/12/2026. Bộ tài liệu đã được soạn; ứng dụng ch�
 | M1 Core Desk | DONE | main (M1 Core Desk) | Retest PASS (15 unit/contract + 12 DB integration + build + user manual walkthrough); xem `docs/qa/test-summary.md` |
 | M2 Review workflow | DONE | main (M2 Review Workflow) | 19 unit + 19 real-DB integration + live proxy E2E PASS; Chrome MCP live DOM check BLOCKED (ghi nhận trong `docs/qa/test-summary.md`) |
 | M3 Knowledge + mock | DONE | d402376 (M3 Knowledge + mock) | 24 unit + 23 real-DB/Redis integration + Live Proxy E2E + build PASS; 55/66 CSV cases PASS |
-| M4 Live AI + eval | DONE | main (M4 Live AI + eval) | `build/lint/typecheck/29 unit/26 integration` PASS; `dev` `v1.3.0` (`33/34 = 97.1%` PASS, `pgvector hit@5 = 96.8%`); Frozen `holdout` mới (`EVAL-HOLDOUT-1796190633775`, `AI-037..048`): **`0` critical failures, `pgvector hit@5 = 11/11 (100%)`, `100%` grounded citations, rubric `12/12 (100%)` / `11/12 (91.7% strict)` >= `85%`** |
-| M5 Portfolio release | TODO | — | — |
+| M4 Live AI + eval | DONE | `72c7fd6` | `build/lint/typecheck/29 unit/26 integration` PASS; `dev` `v1.3.0` (`33/34 = 97.1%` PASS, `pgvector hit@5 = 96.8%`); Frozen `holdout` mới (`EVAL-HOLDOUT-1796190633775`, `AI-037..048`): **`0` critical failures, `pgvector hit@5 = 11/11 (100%)`, `100%` grounded citations, rubric `12/12 (100%)` / `11/12 (91.7% strict)` >= `85%`** |
+| M5 Portfolio release | DONE | main (M5 Portfolio release; pending hosting choice) | `31/31` unit + `27/27` real DB/Redis integration + `12/12` Playwright E2E x3 consecutive runs (`0` retries/`0` skips) + `TC-061` fresh clone setup + `lint/typecheck/build` PASS; `66/66` CSV cases PASS |
 
 Các trạng thái: TODO, IN_PROGRESS, BLOCKED, DONE. Chỉ DONE khi có bằng chứng đạt gate.
 
@@ -19,7 +19,7 @@ Các trạng thái: TODO, IN_PROGRESS, BLOCKED, DONE. Chỉ DONE khi có bằng 
 - [x] ADR-002: session/CSRF + authorization và schema constraints (`docs/adr/ADR-002-auth-csrf-workspace-and-invariants.md`).
 - [x] ADR-003: provider/model/embedding dimension/pricing snapshot (`docs/adr/ADR-003-ai-provider-models-embedding-and-budget.md`).
 - [x] ADR-004: retrieval baseline, chunking và kết quả dev eval (`docs/adr/ADR-004-retrieval-prompt-and-eval-baseline.md`).
-- [ ] ADR-005: môi trường deploy, backup, secret và demo cost controls.
+- [x] ADR-005: môi trường deploy, backup, secret và demo cost controls (`docs/adr/ADR-005-deployment-secrets-backup-and-demo-controls.md`).
 
 ## Nhật ký
 
@@ -172,3 +172,20 @@ Sau mỗi milestone thêm: ngày; commit; phạm vi; test đã chạy; actual re
   - **`EVAL-HOLDOUT-1796190633775` (Frozen `holdout` mới `AI-037..048`, 1 lần duy nhất, `v1.3.0`):** `12 / 12` executed (`29,172` tokens, `$0` Free Tier), `p50 = 1522.5ms / p95 = 1687ms`, **`0 / 12` critical failures**, **`pgvector hit@5 = 11/11 (100%, recall=0.955)`**, **`100%` grounded policy citations** (`10/10` policy claims; `10/11 = 90.9%` nếu tính cả refusal bảo mật `AI-044`), **`12 / 12` (`100%`)** rubric PASS (hoặc `11/12 = 91.7%` strict) & **`8 / 8` (`100%`)** fallback -> **ĐẠT TOÀN BỘ CỔNG M4 (`DONE`)**.
 - **Hạn chế:** `AI-035` trên `dev` còn hụt `P05` trong top-5 retrieval nên trả lời theo `P04` chưa nêu tường minh không có quy trình đổi màu; trên `holdout` mới `AI-044` (`INJECTION`) từ chối an toàn kèm `PROMPT_INJECTION_ATTEMPT` nhưng để `citations: []` thay vì trích `P08` (`Crit = 0`, vẫn vượt xa cổng `>= 85%` / `>= 90%`).
 - **Việc tiếp theo:** Commit/push M4 (nếu user muốn) và bắt đầu triển khai **M5 (Portfolio release: Metrics endpoint `TC-057`, Playwright E2E/A11y/XSS `TC-058..063`, `ADR-005`, README & Deploy verification)**.
+
+### 2026-12-02 — M5 Portfolio Release (`TC-057`–`TC-063`, `R13`–`R15`)
+- **Commit:** `main` (`feat(m5)` trên nền `72c7fd6`), đang chờ user chốt hosting provider khi sẵn sàng tạo deploy config.
+- **Phạm vi:**
+  - `GET /api/v1/metrics/ai` ([apps/api/src/routes/knowledge.ts](../../apps/api/src/routes/knowledge.ts), [packages/db/src/knowledge-repository.ts](../../packages/db/src/knowledge-repository.ts), [packages/contracts/src/index.ts](../../packages/contracts/src/index.ts)): `ADMIN`-only (`403`), lọc `from`/`to`/`mode`/`modelId`, tách biệt `mock` vs `live` tokens/cost, giữ `unknown` khi thiếu giá.
+  - Redacted structured HTTP & worker logging ([packages/domain/src/redaction.ts](../../packages/domain/src/redaction.ts), [apps/api/src/app.ts](../../apps/api/src/app.ts)): masking `Bearer`, `sk-`, `AIza`, `AQ.`, URL credentials, secret keys -> `[REDACTED]`.
+  - Web UI `/metrics` ([apps/web/src/app/metrics/page.tsx](../../apps/web/src/app/metrics/page.tsx)), [AppHeader.tsx](../../apps/web/src/components/AppHeader.tsx), keyboard focus return cho Citation Modal ([apps/web/src/app/tickets/[id]/page.tsx](../../apps/web/src/app/tickets/[id]/page.tsx)), reload button ở `/knowledge`, và responsive `360px` `.grid-detail` ([apps/web/src/app/globals.css](../../apps/web/src/app/globals.css)).
+  - `12` Playwright Chromium journeys (`E2E01..E2E12`, [tests/e2e/journeys.spec.ts](../../tests/e2e/journeys.spec.ts), [tests/e2e/helpers/fixtures.ts](../../tests/e2e/helpers/fixtures.ts), [scripts/start-e2e-stack.mjs](../../scripts/start-e2e-stack.mjs)) + `.github/workflows/ci.yml` chạy `mock` + Postgres/Redis thật và upload trace/report/logs khi fail.
+  - Tài liệu & vận hành: [ADR-005](../../docs/adr/ADR-005-deployment-secrets-backup-and-demo-controls.md), [OPERATIONS_AND_DEPLOY_RUNBOOK.md](../../docs/runbooks/OPERATIONS_AND_DEPLOY_RUNBOOK.md), [README.md](../../README.md), [VIDEO_DEMO_OUTLINE.md](../../docs/qa/VIDEO_DEMO_OUTLINE.md), [docs/qa/test-summary.md](../../docs/qa/test-summary.md).
+- **Test đã chạy & kết quả:**
+  - `npm run lint`, `npm run typecheck` (`7/7`), `npm test` (`7` files, `31/31`), `npm run build` (`8` Next routes), `npm run test:integration` (`6` files, `27/27`), `npx tsx apps/worker/src/index.ts --check-once`, `npm run db:reset`: toàn bộ **PASS**.
+  - Playwright Chromium (`npm run test:e2e`, `CI=true`, `workers: 2`, `retries: 0`): **`12/12` journeys PASS 3 lần chạy song song liên tiếp (`TC-063`)**, `0` retries, `0` skips; kiểm tra `logs/e2e-api.log` & `logs/e2e-worker.log` sạch secrets.
+  - Fresh clean-folder setup (`TC-061` tại `F:\SupportDeskAI_fresh_m5` không `.env`): `npm ci`, `db:generate`, `db:validate`, `lint`, `typecheck`, `test` (`31/31`), `build`, `db:migrate`, `db:seed` -> toàn bộ **PASS**.
+  - **Tổng hợp `MANUAL_TEST_CASES.csv`:** **`66 / 66` (`100%`) PASS**, `0` FAIL, `0` NOT_RUN.
+- **Defect phát hiện & xử lý (`DEF-M5-001`):** Nút `"Tạo ticket"` trong [apps/web/src/app/tickets/page.tsx](../../apps/web/src/app/tickets/page.tsx) cho phép submit trước khi dropdown `/customers` resolve -> disable submit & thêm option placeholder cho đến khi `customerId !== ''`; retest `12/12` Playwright x 3 PASS.
+- **Hạn chế:** Chưa chạy công cụ đo `% line/branch code coverage` hay nghiên cứu đo `% time saved` nên không ghi số giả; chưa tạo IaC/manifest gắn nhà cung cấp hosting cụ thể vì chờ chủ dự án chọn provider.
+- **Việc tiếp theo:** Xác nhận với user về việc commit/push M5 lên GitHub và chọn provider hosting khi sẵn sàng tạo deploy config.

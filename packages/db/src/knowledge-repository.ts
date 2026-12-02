@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
 import type {
+  AiMetricsModeFilter,
+  AiMetricsResponseDto,
   ArchiveDocumentInput,
   CreateGenerationInput,
   DocumentDto,
@@ -992,6 +994,7 @@ export class KnowledgeRepository {
             language: input.language,
             status: 'QUEUED',
             configSnapshot,
+            createdAt: now,
           },
         });
 
@@ -1165,6 +1168,243 @@ export class KnowledgeRepository {
     }
 
     return { dispatchedCount, failedCount };
+  }
+
+  async getAiMetricsSummary(
+    workspaceId: string,
+    role: Role,
+    filters: {
+      from?: Date | null;
+      to?: Date | null;
+      mode?: AiMetricsModeFilter;
+      modelId?: string | null;
+    } = {},
+  ): Promise<AiMetricsResponseDto> {
+    if (role !== 'ADMIN') {
+      throw new AppError({
+        statusCode: 403,
+        code: 'FORBIDDEN',
+        message: 'Only ADMIN users can inspect workspace AI metrics.',
+      });
+    }
+
+    const modeFilter: AiMetricsModeFilter = filters.mode ?? 'all';
+    const modelFilter = filters.modelId?.trim() || null;
+    const createdAtFilter: { gte?: Date; lte?: Date } = {};
+    if (filters.from) createdAtFilter.gte = filters.from;
+    if (filters.to) createdAtFilter.lte = filters.to;
+
+    const runs = await this.prisma.generationRun.findMany({
+      where: {
+        workspaceId,
+        ...(filters.from || filters.to ? { createdAt: createdAtFilter } : {}),
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      include: {
+        usageLedgers: true,
+      },
+      take: 250,
+    });
+
+    const filteredRuns = runs.filter((run) => {
+      const snap =
+        typeof run.configSnapshot === 'object' &&
+        run.configSnapshot !== null &&
+        !Array.isArray(run.configSnapshot)
+          ? (run.configSnapshot as Record<string, unknown>)
+          : {};
+      const snapMode =
+        snap.mode === 'mock' || snap.mode === 'live'
+          ? snap.mode
+          : run.usageLedgers.some((u) => !u.isMock)
+            ? 'live'
+            : run.usageLedgers.length > 0
+              ? 'mock'
+              : 'unknown';
+
+      if (modeFilter === 'mock' && snapMode !== 'mock') return false;
+      if (modeFilter === 'live' && snapMode !== 'live') return false;
+
+      if (modelFilter) {
+        const snapModel = typeof snap.modelId === 'string' ? snap.modelId : null;
+        const ledgerMatch = run.usageLedgers.some((u) => u.modelId === modelFilter);
+        if (snapModel !== modelFilter && !ledgerMatch) return false;
+      }
+      return true;
+    });
+
+    let totalRuns = 0;
+    let succeededRuns = 0;
+    let failedRuns = 0;
+    let cancelledRuns = 0;
+    let activeRuns = 0;
+    let mockAttempts = 0;
+    let liveAttempts = 0;
+    let mockTokens = 0;
+    let liveTokens = 0;
+    let liveKnownCostMicros = 0;
+    let hasUnknownLiveCost = false;
+
+    const modelBuckets = new Map<
+      string,
+      {
+        mode: 'mock' | 'live';
+        provider: string;
+        modelId: string;
+        attempts: number;
+        tokens: number;
+        knownCostMicros: number;
+        hasUnknownCost: boolean;
+        latencySum: number;
+        latencyCount: number;
+      }
+    >();
+
+    const recentRuns: AiMetricsResponseDto['recentRuns'] = [];
+
+    for (const run of filteredRuns) {
+      totalRuns += 1;
+      if (run.status === 'SUCCEEDED') succeededRuns += 1;
+      else if (run.status === 'FAILED') failedRuns += 1;
+      else if (run.status === 'CANCELLED') cancelledRuns += 1;
+      else activeRuns += 1;
+
+      const snap =
+        typeof run.configSnapshot === 'object' &&
+        run.configSnapshot !== null &&
+        !Array.isArray(run.configSnapshot)
+          ? (run.configSnapshot as Record<string, unknown>)
+          : {};
+
+      const matchingLedgers = run.usageLedgers.filter((u) => {
+        if (modeFilter === 'mock' && !u.isMock) return false;
+        if (modeFilter === 'live' && u.isMock) return false;
+        if (modelFilter && u.modelId !== modelFilter) return false;
+        return true;
+      });
+
+      let runTokens: number | null = null;
+      let runCostMicros: number | null = null;
+      let runHasUnknownLive = false;
+
+      for (const u of matchingLedgers) {
+        const entryMode: 'mock' | 'live' = u.isMock ? 'mock' : 'live';
+        const effectiveTokens = u.totalTokens ?? (u.status === 'RESERVED' ? 0 : null);
+        if (effectiveTokens !== null) {
+          runTokens = (runTokens ?? 0) + effectiveTokens;
+        }
+
+        if (u.isMock) {
+          mockAttempts += 1;
+          mockTokens += effectiveTokens ?? 0;
+          if (runCostMicros === null && !runHasUnknownLive) {
+            runCostMicros = 0;
+          }
+        } else {
+          liveAttempts += 1;
+          liveTokens += u.totalTokens ?? u.reservedTokens;
+          if (u.estimatedCostMicros !== null && u.totalTokens !== null) {
+            liveKnownCostMicros += u.estimatedCostMicros;
+            runCostMicros = (runCostMicros ?? 0) + u.estimatedCostMicros;
+          } else {
+            hasUnknownLiveCost = true;
+            runHasUnknownLive = true;
+          }
+        }
+
+        const key = `${entryMode}:${u.provider}:${u.modelId}`;
+        const bucket = modelBuckets.get(key) ?? {
+          mode: entryMode,
+          provider: u.provider,
+          modelId: u.modelId,
+          attempts: 0,
+          tokens: 0,
+          knownCostMicros: 0,
+          hasUnknownCost: false,
+          latencySum: 0,
+          latencyCount: 0,
+        };
+        bucket.attempts += 1;
+        bucket.tokens += u.isMock ? (effectiveTokens ?? 0) : (u.totalTokens ?? u.reservedTokens);
+        if (u.isMock) {
+          // Mock spend never contributes to live cost
+        } else if (u.estimatedCostMicros !== null && u.totalTokens !== null) {
+          bucket.knownCostMicros += u.estimatedCostMicros;
+        } else {
+          bucket.hasUnknownCost = true;
+        }
+        if (u.latencyMs !== null) {
+          bucket.latencySum += u.latencyMs;
+          bucket.latencyCount += 1;
+        }
+        modelBuckets.set(key, bucket);
+      }
+
+      if (recentRuns.length < 30) {
+        const primaryLedger = matchingLedgers[matchingLedgers.length - 1] ?? run.usageLedgers[0];
+        const snapMode =
+          snap.mode === 'mock' || snap.mode === 'live'
+            ? snap.mode
+            : primaryLedger
+              ? primaryLedger.isMock
+                ? 'mock'
+                : 'live'
+              : 'unknown';
+
+        recentRuns.push({
+          id: run.id,
+          ticketId: run.ticketId,
+          status: run.status,
+          mode: snapMode,
+          modelId:
+            primaryLedger?.modelId ??
+            (typeof snap.modelId === 'string' ? snap.modelId : null),
+          promptVersion: typeof snap.promptVersion === 'string' ? snap.promptVersion : null,
+          errorCode: run.errorCode,
+          totalTokens: runTokens,
+          estimatedCostMicros: runHasUnknownLive ? null : runCostMicros,
+          createdAt: run.createdAt.toISOString(),
+        });
+      }
+    }
+
+    const byModel = Array.from(modelBuckets.values())
+      .map((b) => ({
+        mode: b.mode,
+        provider: b.provider,
+        modelId: b.modelId,
+        attempts: b.attempts,
+        tokens: b.tokens,
+        knownCostMicros: b.knownCostMicros,
+        hasUnknownCost: b.hasUnknownCost,
+        avgLatencyMs: b.latencyCount > 0 ? Math.round(b.latencySum / b.latencyCount) : null,
+      }))
+      .sort((a, b) => a.mode.localeCompare(b.mode) || a.modelId.localeCompare(b.modelId));
+
+    return {
+      filters: {
+        from: filters.from ? filters.from.toISOString() : null,
+        to: filters.to ? filters.to.toISOString() : null,
+        mode: modeFilter,
+        modelId: modelFilter,
+      },
+      totals: {
+        totalRuns,
+        succeededRuns,
+        failedRuns,
+        cancelledRuns,
+        activeRuns,
+        mockAttempts,
+        liveAttempts,
+        mockTokens,
+        liveTokens,
+        liveKnownCostMicros,
+        hasUnknownLiveCost,
+      },
+      byModel,
+      recentRuns,
+      pricingVersion: PRICING_SNAPSHOT_VERSION,
+    };
   }
 }
 

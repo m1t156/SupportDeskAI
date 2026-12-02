@@ -72,6 +72,23 @@ jobs:
       - name: Apply database migrations
         run: npm run db:migrate
 
-      - name: API integration tests (health + DB/Redis readiness)
+      - name: API integration tests (PostgreSQL + pgvector + Redis)
         run: npm run test:integration
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright E2E journeys (mock provider + real DB/Redis)
+        run: npm run test:e2e
+
+      - name: Upload Playwright report, traces, and redacted logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-failure-artifacts
+          path: |
+            playwright-report/
+            test-results/
+            logs/
+          retention-days: 7
 

@@ -33,6 +33,11 @@ export function AppHeader({ me }: { me: MeDto }) {
         <Link href="/audit" style={{ fontSize: '0.9rem' }}>
           Audit
         </Link>
+        {me.role === 'ADMIN' ? (
+          <Link href="/metrics" style={{ fontSize: '0.9rem' }}>
+            Metrics
+          </Link>
+        ) : null}
         <span style={{ fontSize: '0.9rem', color: 'var(--muted)' }}>
           {me.user.displayName} ({me.role})
         </span>

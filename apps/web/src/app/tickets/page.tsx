@@ -364,15 +364,20 @@ export default function TicketsInboxPage() {
                   id="create-customer"
                   className="select"
                   required
+                  disabled={customers.length === 0}
                   value={customerId}
                   onChange={(e) => setCustomerId(e.target.value)}
                 >
-                  {customers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.code ? `${c.code} — ` : ''}
-                      {c.displayName}
-                    </option>
-                  ))}
+                  {customers.length === 0 ? (
+                    <option value="">Đang tải danh sách khách hàng...</option>
+                  ) : (
+                    customers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.code ? `${c.code} — ` : ''}
+                        {c.displayName}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
 
@@ -437,7 +442,11 @@ export default function TicketsInboxPage() {
                 >
                   Hủy
                 </button>
-                <button type="submit" className="btn btn-primary" disabled={creating}>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={creating || customers.length === 0 || !customerId}
+                >
                   {creating ? 'Đang tạo...' : 'Tạo ticket'}
                 </button>
               </div>

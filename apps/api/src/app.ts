@@ -9,7 +9,13 @@ import {
   TicketRepository,
   type PrismaClient,
 } from '@supportdesk/db';
-import { AppError, systemClock, type Clock } from '@supportdesk/domain';
+import {
+  AppError,
+  formatRedactedHttpLog,
+  redactSensitiveText,
+  systemClock,
+  type Clock,
+} from '@supportdesk/domain';
 import {
   InMemoryGenerationRateLimiter,
   InMemoryLoginRateLimiter,
@@ -77,6 +83,27 @@ export function createApp(deps: CreateAppOptions) {
         : crypto.randomUUID();
     res.locals.requestId = requestId;
     res.setHeader('X-Request-Id', requestId);
+
+    const startedAt = Date.now();
+    const shouldLog =
+      process.env.LOG_HTTP_REQUESTS === 'true' || process.env.NODE_ENV !== 'test';
+    if (shouldLog) {
+      res.on('finish', () => {
+        const auth = res.locals.auth as { workspaceId?: string; userId?: string } | undefined;
+        console.log(
+          formatRedactedHttpLog({
+            requestId,
+            method: req.method,
+            path: req.originalUrl || req.url,
+            statusCode: res.statusCode,
+            durationMs: Math.max(0, Date.now() - startedAt),
+            errorCode: (res.locals.errorCode as string | undefined) ?? null,
+            workspaceId: auth?.workspaceId ?? null,
+            actorId: auth?.userId ?? null,
+          }),
+        );
+      });
+    }
     next();
   });
 
@@ -119,7 +146,10 @@ export function createApp(deps: CreateAppOptions) {
         process.env.SESSION_SECRET ??
         'dev-only-session-secret-change-me-32chars',
       cookieSecure:
-        deps.authConfig?.cookieSecure ?? process.env.NODE_ENV === 'production',
+        deps.authConfig?.cookieSecure ??
+        (process.env.COOKIE_SECURE !== undefined
+          ? process.env.COOKIE_SECURE === 'true'
+          : process.env.NODE_ENV === 'production'),
       idleTtlMs:
         deps.authConfig?.idleTtlMs ??
         Number(process.env.SESSION_IDLE_TTL_MINUTES ?? 30) * 60 * 1000,
@@ -218,6 +248,7 @@ export function createApp(deps: CreateAppOptions) {
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const requestId = res.locals.requestId ?? crypto.randomUUID();
     if (err instanceof AppError) {
+      res.locals.errorCode = err.code;
       res.status(err.statusCode).json({
         error: {
           code: err.code,
@@ -235,6 +266,7 @@ export function createApp(deps: CreateAppOptions) {
       'type' in err &&
       (err as { type?: string }).type === 'entity.parse.failed'
     ) {
+      res.locals.errorCode = 'VALIDATION_ERROR';
       res.status(422).json({
         error: {
           code: 'VALIDATION_ERROR',
@@ -245,6 +277,17 @@ export function createApp(deps: CreateAppOptions) {
       return;
     }
 
+    res.locals.errorCode = 'INTERNAL_ERROR';
+    if (process.env.LOG_HTTP_REQUESTS === 'true' || process.env.NODE_ENV !== 'test') {
+      console.error(
+        JSON.stringify({
+          event: 'api.internal_error',
+          requestId,
+          errorCode: 'INTERNAL_ERROR',
+          message: redactSensitiveText(err instanceof Error ? err.message : 'Unexpected error'),
+        }),
+      );
+    }
     res.status(500).json({
       error: {
         code: 'INTERNAL_ERROR',

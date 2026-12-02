@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
 import {
+  AiMetricsModeFilterSchema,
   ArchiveDocumentInputSchema,
   CreateGenerationInputSchema,
   PublishDocumentInputSchema,
@@ -333,6 +334,49 @@ export function createKnowledgeRouter(deps: {
       auth.workspaceId,
       deps.clock.now(),
     );
+    res.status(200).json({ data, requestId: res.locals.requestId });
+  });
+
+  router.get('/metrics/ai', async (req: Request, res: Response) => {
+    const auth = res.locals.auth!;
+    const rawFrom = typeof req.query.from === 'string' ? req.query.from.trim() : '';
+    const rawTo = typeof req.query.to === 'string' ? req.query.to.trim() : '';
+    const rawMode = typeof req.query.mode === 'string' ? req.query.mode.trim() : 'all';
+    const rawModelId = typeof req.query.modelId === 'string' ? req.query.modelId.trim() : '';
+
+    const modeParsed = AiMetricsModeFilterSchema.safeParse(rawMode || 'all');
+    if (!modeParsed.success) {
+      throw new AppError({
+        statusCode: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Invalid mode filter. Expected all, mock, or live.',
+      });
+    }
+
+    const fromDate = rawFrom ? new Date(rawFrom) : null;
+    if (fromDate && Number.isNaN(fromDate.getTime())) {
+      throw new AppError({
+        statusCode: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Invalid from date filter.',
+      });
+    }
+
+    const toDate = rawTo ? new Date(rawTo) : null;
+    if (toDate && Number.isNaN(toDate.getTime())) {
+      throw new AppError({
+        statusCode: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Invalid to date filter.',
+      });
+    }
+
+    const data = await deps.knowledgeRepo.getAiMetricsSummary(auth.workspaceId, auth.role, {
+      from: fromDate,
+      to: toDate,
+      mode: modeParsed.data,
+      modelId: rawModelId || null,
+    });
     res.status(200).json({ data, requestId: res.locals.requestId });
   });
 

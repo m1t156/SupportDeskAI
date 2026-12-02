@@ -228,7 +228,11 @@ export default function KnowledgePage() {
         </div>
 
         {errorState ? (
-          <ErrorBanner message={errorState.msg} requestId={errorState.reqId} />
+          <ErrorBanner
+            message={errorState.msg}
+            requestId={errorState.reqId}
+            onReload={() => void reloadDocuments()}
+          />
         ) : null}
 
         {statusNote ? (

@@ -538,3 +538,57 @@ export const AiDraftOutputSchema = z.object({
   riskFlags: z.array(z.string()),
 });
 export type AiDraftOutput = z.infer<typeof AiDraftOutputSchema>;
+
+// --- M5 Metrics & Redacted Telemetry Contracts (R13) ---
+
+export const AiMetricsModeFilterSchema = z.enum(['all', 'mock', 'live']);
+export type AiMetricsModeFilter = z.infer<typeof AiMetricsModeFilterSchema>;
+
+export interface AiMetricsModelBreakdownDto {
+  mode: 'mock' | 'live';
+  provider: string;
+  modelId: string;
+  attempts: number;
+  tokens: number;
+  knownCostMicros: number;
+  hasUnknownCost: boolean;
+  avgLatencyMs: number | null;
+}
+
+export interface AiMetricsRecentRunDto {
+  id: string;
+  ticketId: string;
+  status: GenerationStatus;
+  mode: 'mock' | 'live' | 'unknown';
+  modelId: string | null;
+  promptVersion: string | null;
+  errorCode: string | null;
+  totalTokens: number | null;
+  estimatedCostMicros: number | null;
+  createdAt: string;
+}
+
+export interface AiMetricsResponseDto {
+  filters: {
+    from: string | null;
+    to: string | null;
+    mode: AiMetricsModeFilter;
+    modelId: string | null;
+  };
+  totals: {
+    totalRuns: number;
+    succeededRuns: number;
+    failedRuns: number;
+    cancelledRuns: number;
+    activeRuns: number;
+    mockAttempts: number;
+    liveAttempts: number;
+    mockTokens: number;
+    liveTokens: number;
+    liveKnownCostMicros: number;
+    hasUnknownLiveCost: boolean;
+  };
+  byModel: AiMetricsModelBreakdownDto[];
+  recentRuns: AiMetricsRecentRunDto[];
+  pricingVersion: string;
+}

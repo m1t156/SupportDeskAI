@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   codePointLength,
   type DraftCitationDto,
@@ -59,6 +59,7 @@ export default function TicketDetailPage() {
   const [genLanguage, setGenLanguage] = useState<Language>('vi');
   const [activeGenRun, setActiveGenRun] = useState<GenerationRunDto | null>(null);
   const [selectedCitation, setSelectedCitation] = useState<DraftCitationDto | null>(null);
+  const citationTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const fetchTicketSnapshot = useCallback(async () => {
     const meRes = await apiRequest<MeDto>('/me');
@@ -310,16 +311,23 @@ export default function TicketDetailPage() {
     };
   }, [activeGenRun, loadAll]);
 
+  const closeCitationModal = useCallback(() => {
+    setSelectedCitation(null);
+    requestAnimationFrame(() => {
+      citationTriggerRef.current?.focus();
+    });
+  }, []);
+
   useEffect(() => {
     if (!selectedCitation) return;
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
-        setSelectedCitation(null);
+        closeCitationModal();
       }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedCitation]);
+  }, [closeCitationModal, selectedCitation]);
 
   async function handleGenerateAiDraft() {
     if (!ticket) return;
@@ -763,7 +771,10 @@ export default function TicketDetailPage() {
                                   type="button"
                                   className="btn"
                                   style={{ fontSize: '0.78rem', padding: '0.2rem 0.45rem' }}
-                                  onClick={() => setSelectedCitation(c)}
+                                  onClick={(e) => {
+                                    citationTriggerRef.current = e.currentTarget;
+                                    setSelectedCitation(c);
+                                  }}
                                 >
                                   {c.documentTitle} · v{c.versionNo}
                                   {c.page !== null ? ` · tr.${c.page}` : ''}
@@ -995,7 +1006,7 @@ export default function TicketDetailPage() {
           role="dialog"
           aria-modal="true"
           aria-label="Xem trước nguồn trích dẫn"
-          onClick={() => setSelectedCitation(null)}
+          onClick={closeCitationModal}
           style={{
             position: 'fixed',
             inset: 0,
@@ -1028,7 +1039,7 @@ export default function TicketDetailPage() {
                 type="button"
                 className="btn"
                 autoFocus
-                onClick={() => setSelectedCitation(null)}
+                onClick={closeCitationModal}
               >
                 Đóng
               </button>
