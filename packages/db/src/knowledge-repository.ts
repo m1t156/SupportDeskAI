@@ -10,7 +10,16 @@ import type {
   PublishDocumentInput,
   Role,
 } from '@supportdesk/contracts';
-import type { RetrievedChunkSnapshot } from '@supportdesk/ai';
+import {
+  DEFAULT_ATTEMPT_RESERVE_TOKENS,
+  EMBEDDING_DIMENSION,
+  PRICING_SNAPSHOT_VERSION,
+  PROMPT_HASH,
+  PROMPT_VERSION,
+  estimateCostMicros,
+  formatPgVectorLiteral,
+  type RetrievedChunkSnapshot,
+} from '@supportdesk/ai';
 import { AppError, assertTicketAllowsDraftWorkflow } from '@supportdesk/domain';
 import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
 
@@ -546,6 +555,292 @@ export class KnowledgeRepository {
     return scored.slice(0, topK).map((s) => s.chunk);
   }
 
+  async retrieveActiveChunksVector(
+    workspaceId: string,
+    queryVector: number[],
+    embeddingModelId: string,
+    embeddingDimension = EMBEDDING_DIMENSION,
+    topK = 5,
+  ): Promise<Array<RetrievedChunkSnapshot & { similarity: number }>> {
+    if (queryVector.length !== embeddingDimension) {
+      throw new AppError({
+        statusCode: 422,
+        code: 'VALIDATION_ERROR',
+        message: `Query vector dimension (${queryVector.length}) does not match configured dimension (${embeddingDimension}).`,
+      });
+    }
+
+    const vectorLiteral = formatPgVectorLiteral(queryVector);
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        chunkId: string;
+        documentId: string;
+        documentVersionId: string;
+        documentTitle: string;
+        versionNo: number;
+        page: number | null;
+        section: string | null;
+        text: string;
+        similarity: number;
+      }>
+    >`
+      SELECT
+        c."id" AS "chunkId",
+        d."id" AS "documentId",
+        dv."id" AS "documentVersionId",
+        d."title" AS "documentTitle",
+        dv."versionNo" AS "versionNo",
+        c."page" AS "page",
+        c."section" AS "section",
+        c."text" AS "text",
+        (1.0 - (c."embedding" <=> ${vectorLiteral}::vector))::double precision AS "similarity"
+      FROM "Chunk" c
+      INNER JOIN "DocumentVersion" dv
+        ON dv."id" = c."documentVersionId" AND dv."workspaceId" = c."workspaceId"
+      INNER JOIN "Document" d
+        ON d."id" = dv."documentId" AND d."workspaceId" = dv."workspaceId"
+      WHERE c."workspaceId" = ${workspaceId}::uuid
+        AND d."workspaceId" = ${workspaceId}::uuid
+        AND d."archivedAt" IS NULL
+        AND d."activeVersionId" = dv."id"
+        AND dv."processingStatus" = 'READY'
+        AND dv."embeddingModelId" = ${embeddingModelId}
+        AND dv."embeddingDimension" = ${embeddingDimension}
+        AND c."embedding" IS NOT NULL
+      ORDER BY (c."embedding" <=> ${vectorLiteral}::vector) ASC, d."id" ASC, c."ordinal" ASC
+      LIMIT ${topK}
+    `;
+
+    return rows;
+  }
+
+  async storeChunkEmbeddingsInTx(
+    tx: Prisma.TransactionClient,
+    workspaceId: string,
+    documentVersionId: string,
+    chunkIds: string[],
+    vectors: number[][],
+    embeddingModelId: string,
+    embeddingDimension: number,
+  ): Promise<void> {
+    if (chunkIds.length !== vectors.length) {
+      throw new Error('Chunk count and embedding vector count mismatch.');
+    }
+    for (let i = 0; i < chunkIds.length; i += 1) {
+      const literal = formatPgVectorLiteral(vectors[i]!);
+      await tx.$executeRaw`
+        UPDATE "Chunk"
+        SET "embedding" = ${literal}::vector
+        WHERE "id" = ${chunkIds[i]!}::uuid
+          AND "workspaceId" = ${workspaceId}::uuid
+          AND "documentVersionId" = ${documentVersionId}::uuid
+      `;
+    }
+    await tx.documentVersion.updateMany({
+      where: { id: documentVersionId, workspaceId },
+      data: { embeddingModelId, embeddingDimension },
+    });
+  }
+
+  private async getUtcDailySpendTx(
+    tx: Prisma.TransactionClient,
+    workspaceId: string,
+    now: Date,
+  ): Promise<{
+    dailyTokenBudget: number;
+    usedLiveTokens: number;
+    reservedLiveTokens: number;
+    committedPlusReservedLiveTokens: number;
+    totalEstimatedCostMicrosToday: number;
+    mockTokensToday: number;
+  }> {
+    const wsRows = await tx.$queryRaw<Array<{ dailyTokenBudget: number }>>`
+      SELECT "dailyTokenBudget"
+      FROM "Workspace"
+      WHERE "id" = ${workspaceId}::uuid
+      FOR UPDATE
+    `;
+    const workspace = wsRows[0];
+    if (!workspace) {
+      throw new AppError({
+        statusCode: 404,
+        code: 'NOT_FOUND',
+        message: 'Workspace not found.',
+      });
+    }
+
+    const startOfUtcDay = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0),
+    );
+    const endOfUtcDay = new Date(startOfUtcDay.getTime() + 24 * 60 * 60 * 1000);
+
+    const rows = await tx.usageLedger.findMany({
+      where: {
+        workspaceId,
+        createdAt: { gte: startOfUtcDay, lt: endOfUtcDay },
+      },
+      select: {
+        isMock: true,
+        status: true,
+        totalTokens: true,
+        reservedTokens: true,
+        estimatedCostMicros: true,
+      },
+    });
+
+    let usedLiveTokens = 0;
+    let reservedLiveTokens = 0;
+    let totalEstimatedCostMicrosToday = 0;
+    let mockTokensToday = 0;
+
+    for (const r of rows) {
+      if (r.isMock) {
+        mockTokensToday += r.totalTokens ?? r.reservedTokens;
+        continue;
+      }
+      if (r.status === 'RESERVED') {
+        reservedLiveTokens += r.reservedTokens;
+      } else {
+        // SETTLED or FAILED retains conservative usage (actual total or upper-bound reserve)
+        usedLiveTokens += r.totalTokens ?? r.reservedTokens;
+      }
+      if (r.estimatedCostMicros !== null) {
+        totalEstimatedCostMicrosToday += r.estimatedCostMicros;
+      }
+    }
+
+    return {
+      dailyTokenBudget: workspace.dailyTokenBudget,
+      usedLiveTokens,
+      reservedLiveTokens,
+      committedPlusReservedLiveTokens: usedLiveTokens + reservedLiveTokens,
+      totalEstimatedCostMicrosToday,
+      mockTokensToday,
+    };
+  }
+
+  async getWorkspaceUsageSummary(workspaceId: string, now = new Date()) {
+    return this.prisma.$transaction(async (tx) => {
+      const spend = await this.getUtcDailySpendTx(tx, workspaceId, now);
+      return {
+        dailyTokenBudget: spend.dailyTokenBudget,
+        usedLiveTokensToday: spend.usedLiveTokens,
+        reservedLiveTokensToday: spend.reservedLiveTokens,
+        remainingLiveTokensToday: Math.max(
+          0,
+          spend.dailyTokenBudget - spend.committedPlusReservedLiveTokens,
+        ),
+        totalEstimatedCostMicrosToday: spend.totalEstimatedCostMicrosToday,
+        mockTokensToday: spend.mockTokensToday,
+        pricingVersion: PRICING_SNAPSHOT_VERSION,
+      };
+    });
+  }
+
+  async reserveGenerationAttemptBudget(input: {
+    workspaceId: string;
+    runId: string;
+    attemptNo: number;
+    provider: string;
+    modelId: string;
+    reservedTokens: number;
+    isMock: boolean;
+    enforceBudget: boolean;
+    now: Date;
+  }): Promise<{ allowed: boolean; dailyTokenBudget: number; committedPlusReserved: number }> {
+    return this.prisma.$transaction(async (tx) => {
+      const spend = await this.getUtcDailySpendTx(tx, input.workspaceId, input.now);
+      if (
+        input.enforceBudget &&
+        !input.isMock &&
+        spend.committedPlusReservedLiveTokens + input.reservedTokens > spend.dailyTokenBudget
+      ) {
+        return {
+          allowed: false,
+          dailyTokenBudget: spend.dailyTokenBudget,
+          committedPlusReserved: spend.committedPlusReservedLiveTokens,
+        };
+      }
+
+      await tx.usageLedger.upsert({
+        where: { runId_attemptNo: { runId: input.runId, attemptNo: input.attemptNo } },
+        update: { status: 'RESERVED', reservedTokens: input.reservedTokens },
+        create: {
+          workspaceId: input.workspaceId,
+          runId: input.runId,
+          attemptNo: input.attemptNo,
+          provider: input.provider,
+          modelId: input.modelId,
+          reservedTokens: input.reservedTokens,
+          isMock: input.isMock,
+          status: 'RESERVED',
+          createdAt: input.now,
+        },
+      });
+
+      return {
+        allowed: true,
+        dailyTokenBudget: spend.dailyTokenBudget,
+        committedPlusReserved:
+          spend.committedPlusReservedLiveTokens + (input.isMock ? 0 : input.reservedTokens),
+      };
+    });
+  }
+
+  async settleGenerationAttemptBudget(input: {
+    runId: string;
+    attemptNo: number;
+    modelId: string;
+    isMock: boolean;
+    promptTokens: number | null;
+    completionTokens: number | null;
+    latencyMs: number;
+  }): Promise<void> {
+    const totalTokens =
+      input.promptTokens !== null && input.completionTokens !== null
+        ? input.promptTokens + input.completionTokens
+        : null;
+    const isEstimated = totalTokens === null;
+    const estimatedCostMicros = input.isMock
+      ? 0
+      : estimateCostMicros({
+          modelId: input.modelId,
+          promptTokens: input.promptTokens,
+          completionTokens: input.completionTokens,
+        });
+
+    await this.prisma.usageLedger.update({
+      where: { runId_attemptNo: { runId: input.runId, attemptNo: input.attemptNo } },
+      data: {
+        promptTokens: input.promptTokens,
+        completionTokens: input.completionTokens,
+        totalTokens,
+        isEstimated,
+        latencyMs: input.latencyMs,
+        estimatedCostMicros,
+        status: 'SETTLED',
+      },
+    });
+  }
+
+  async failGenerationAttemptBudget(input: {
+    runId: string;
+    attemptNo: number;
+    modelId: string;
+    isMock: boolean;
+    latencyMs: number;
+  }): Promise<void> {
+    await this.prisma.usageLedger.update({
+      where: { runId_attemptNo: { runId: input.runId, attemptNo: input.attemptNo } },
+      data: {
+        isEstimated: true,
+        latencyMs: input.latencyMs,
+        estimatedCostMicros: input.isMock ? 0 : null,
+        status: 'FAILED',
+      },
+    });
+  }
+
   async requestGeneration(
     workspaceId: string,
     actorId: string,
@@ -554,6 +849,11 @@ export class KnowledgeRepository {
     idempotencyKey: string | undefined,
     requestId: string,
     now: Date,
+    options: {
+      enforceLiveBudget?: boolean;
+      reserveTokens?: number;
+      embeddingModelId?: string;
+    } = {},
   ): Promise<{ status: number; data: GenerationRunDto; outboxId: string | null; replayed: boolean }> {
     const scopedTicket = await this.prisma.ticket.findFirst({
       where: { id: ticketId, workspaceId },
@@ -656,10 +956,30 @@ export class KnowledgeRepository {
           });
         }
 
+        const isLive = (process.env.AI_PROVIDER_MODE ?? 'mock').trim().toLowerCase() === 'live';
+        const enforceLiveBudget = options.enforceLiveBudget ?? isLive;
+        const reserveTokens = options.reserveTokens ?? DEFAULT_ATTEMPT_RESERVE_TOKENS;
+
+        if (enforceLiveBudget) {
+          const spend = await this.getUtcDailySpendTx(tx, workspaceId, now);
+          if (spend.committedPlusReservedLiveTokens + reserveTokens > spend.dailyTokenBudget) {
+            throw new AppError({
+              statusCode: 429,
+              code: 'BUDGET_EXCEEDED',
+              message: 'Workspace daily AI token budget exhausted.',
+            });
+          }
+        }
+
         const configSnapshot = {
-          mode: (process.env.AI_PROVIDER_MODE ?? 'mock') === 'live' ? 'live' : 'mock',
-          retrieval: 'keyword-v1',
+          mode: isLive ? 'live' : 'mock',
+          retrieval: 'pgvector-exact-cosine-v1',
           topK: 5,
+          embeddingModelId: options.embeddingModelId ?? (isLive ? process.env.AI_LIVE_PROVIDER === 'gemini' ? 'gemini-embedding-001' : 'text-embedding-3-small' : 'mock-embed-v1'),
+          embeddingDimension: EMBEDDING_DIMENSION,
+          promptVersion: PROMPT_VERSION,
+          promptHash: PROMPT_HASH,
+          pricingVersion: PRICING_SNAPSHOT_VERSION,
         };
 
         const run = await tx.generationRun.create({

@@ -6,6 +6,11 @@ export * from './storage.js';
 export * from './extractor.js';
 export * from './output-validator.js';
 export * from './mock-provider.js';
+export * from './pricing.js';
+export * from './embeddings.js';
+export * from './prompt-builder.js';
+export * from './live-providers.js';
+export * from './provider-factory.js';
 
 export type AiProviderMode = 'mock' | 'live';
 
@@ -43,6 +48,12 @@ export interface DraftGenerationRequest {
   ruleSummary: {
     eligibility: 'WITHIN_WINDOW' | 'OUTSIDE_WINDOW' | 'NEEDS_FACTS';
     missingFacts: string[];
+    changeOfMind7d?: 'WITHIN_WINDOW' | 'OUTSIDE_WINDOW' | 'NEEDS_FACTS';
+    elapsedHours?: number | null;
+    contradiction?: string | null;
+    claimType?: 'MISSING' | 'DAMAGED' | 'CHANGE_OF_MIND' | 'ORDER_STATUS' | 'OTHER';
+    statedReceivedQuantity?: number | null;
+    computedMissingQuantity?: number | null;
   };
 }
 

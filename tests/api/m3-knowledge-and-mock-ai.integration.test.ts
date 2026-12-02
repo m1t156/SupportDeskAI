@@ -78,6 +78,7 @@ let tempStorageDir = '';
 let storage: LocalPrivateStorage;
 let app: ReturnType<typeof createApp>;
 let codeMap: Record<string, string> = {};
+let suppressExternalOutboxPoller = true;
 
 async function loginAs(email: string) {
   const agent = request.agent(app);
@@ -104,6 +105,14 @@ describe('M3 Knowledge ingestion, atomic publish/archive, outbox/worker & Mock A
       clock,
       rateLimiter,
       storage,
+      onOutboxCreated: async () => {
+        if (suppressExternalOutboxPoller) {
+          await prisma.outbox.updateMany({
+            where: { dispatchedAt: null },
+            data: { dispatchedAt: new Date() },
+          });
+        }
+      },
       authConfig: {
         sessionSecret: 'integration-test-session-secret-32chars',
         cookieSecure: false,
@@ -128,6 +137,7 @@ describe('M3 Knowledge ingestion, atomic publish/archive, outbox/worker & Mock A
   });
 
   beforeEach(async () => {
+    suppressExternalOutboxPoller = true;
     clock.set(new Date('2026-12-01T04:00:00Z'));
     rateLimiter.resetAll();
     codeMap = await runSeed({
@@ -707,6 +717,7 @@ describe('M3 Knowledge ingestion, atomic publish/archive, outbox/worker & Mock A
     expect(await prisma.draft.count({ where: { runId: crashRunId } })).toBe(1);
 
     // TC-054: Outbox resilience when Redis is down, then recover & process via real BullMQ Queue + Worker
+    suppressExternalOutboxPoller = false;
     const upOutbox = await adminA.agent
       .post('/api/v1/documents')
       .set('Origin', ALLOWED_ORIGIN)

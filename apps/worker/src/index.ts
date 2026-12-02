@@ -3,7 +3,11 @@ import path from 'node:path';
 import dotenv from 'dotenv';
 import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
-import { LocalPrivateStorage, MockAiProvider } from '@supportdesk/ai';
+import {
+  LocalPrivateStorage,
+  createDraftProviderFromEnv,
+  createEmbeddingProviderFromEnv,
+} from '@supportdesk/ai';
 import { checkDatabaseReadiness, createPrismaClient } from '@supportdesk/db';
 import { systemClock } from '@supportdesk/domain';
 import {
@@ -63,7 +67,8 @@ async function main() {
   }
 
   const storage = new LocalPrivateStorage();
-  const provider = new MockAiProvider();
+  const provider = createDraftProviderFromEnv();
+  const embeddingProvider = createEmbeddingProviderFromEnv();
 
   ingestionWorker = new Worker(
     INGESTION_QUEUE_NAME,
@@ -74,6 +79,7 @@ async function main() {
         storage,
         ingestionRunId: data.ingestionRunId,
         clock: systemClock,
+        embeddingProvider,
       });
     },
     { connection: redis },
@@ -86,6 +92,7 @@ async function main() {
       await processGenerationRun({
         prisma,
         provider,
+        embeddingProvider,
         generationRunId: data.generationRunId,
         clock: systemClock,
       });

@@ -17,6 +17,7 @@ import {
 import type { KnowledgeRepository } from '@supportdesk/db';
 import { AppError, type Clock } from '@supportdesk/domain';
 import { parseBody, parseUuidParam } from '../http-validation.js';
+import type { InMemoryGenerationRateLimiter } from '../rate-limit.js';
 
 function createSingleFileUploadMiddleware() {
   const upload = multer({
@@ -107,6 +108,7 @@ export function createKnowledgeRouter(deps: {
   clock: Clock;
   requireAuth: (req: Request, res: Response, next: NextFunction) => Promise<void>;
   requireCsrf: (req: Request, res: Response, next: NextFunction) => void;
+  generationLimiter?: InMemoryGenerationRateLimiter;
   onOutboxCreated?: () => Promise<void> | void;
 }) {
   const router = Router();
@@ -289,6 +291,18 @@ export function createKnowledgeRouter(deps: {
       const ticketId = parseUuidParam(req.params.id, 'ticket');
       const idempotencyKey = parseOptionalIdempotencyKey(req);
       const input = parseBody(CreateGenerationInputSchema, req.body);
+
+      if (deps.generationLimiter) {
+        const limitCheck = deps.generationLimiter.checkAndConsume(auth.workspaceId, auth.userId);
+        if (!limitCheck.allowed) {
+          throw new AppError({
+            statusCode: 429,
+            code: 'RATE_LIMITED',
+            message: `AI generation rate limit exceeded (${limitCheck.scope} limit).`,
+          });
+        }
+      }
+
       const result = await deps.knowledgeRepo.requestGeneration(
         auth.workspaceId,
         auth.userId,
@@ -312,6 +326,15 @@ export function createKnowledgeRouter(deps: {
       });
     },
   );
+
+  router.get('/usage/summary', async (_req: Request, res: Response) => {
+    const auth = res.locals.auth!;
+    const data = await deps.knowledgeRepo.getWorkspaceUsageSummary(
+      auth.workspaceId,
+      deps.clock.now(),
+    );
+    res.status(200).json({ data, requestId: res.locals.requestId });
+  });
 
   router.get('/generation-runs/:id', async (req: Request, res: Response) => {
     const auth = res.locals.auth!;

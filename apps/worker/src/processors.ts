@@ -1,11 +1,14 @@
 import {
+  DEFAULT_ATTEMPT_RESERVE_TOKENS,
   ExtractionError,
   ModelOutputValidationError,
   ProviderCallError,
+  createEmbeddingProviderFromEnv,
   extractAndChunkDocument,
   validateModelDraftOutput,
   type DraftGenerationProvider,
   type DraftGenerationRequest,
+  type EmbeddingProvider,
   type PrivateStorage,
   type SupportedDocumentKind,
 } from '@supportdesk/ai';
@@ -14,7 +17,7 @@ import {
   Prisma,
   type PrismaClient,
 } from '@supportdesk/db';
-import { evaluatePolicyWindows, type Clock } from '@supportdesk/domain';
+import { detectTicketRuleSummary, type Clock } from '@supportdesk/domain';
 
 export const INGESTION_QUEUE_NAME = 'supportdesk-ingestion';
 export const GENERATION_QUEUE_NAME = 'supportdesk-generation';
@@ -24,6 +27,7 @@ export async function processIngestionRun(deps: {
   storage: PrivateStorage;
   ingestionRunId: string;
   clock: Clock;
+  embeddingProvider?: EmbeddingProvider;
 }): Promise<{ status: 'SUCCEEDED' | 'FAILED' | 'ALREADY_TERMINAL' | 'NOT_FOUND'; errorCode?: string }> {
   const { prisma, storage, ingestionRunId, clock } = deps;
 
@@ -64,7 +68,10 @@ export async function processIngestionRun(deps: {
           : 'txt';
 
     const chunks = await extractAndChunkDocument({ kind, buffer });
+    const embeddingProvider = deps.embeddingProvider ?? createEmbeddingProviderFromEnv();
+    const embedResult = await embeddingProvider.embedTexts(chunks.map((c) => c.text));
     const finishedAt = clock.now();
+    const knowledgeRepo = new KnowledgeRepository(prisma);
 
     await prisma.$transaction(async (tx) => {
       const freshVersion = await tx.documentVersion.findFirst({
@@ -90,6 +97,22 @@ export async function processIngestionRun(deps: {
         })),
       });
 
+      const insertedChunks = await tx.chunk.findMany({
+        where: { documentVersionId: run.documentVersionId, workspaceId: run.workspaceId },
+        orderBy: { ordinal: 'asc' },
+        select: { id: true },
+      });
+
+      await knowledgeRepo.storeChunkEmbeddingsInTx(
+        tx,
+        run.workspaceId,
+        run.documentVersionId,
+        insertedChunks.map((c) => c.id),
+        embedResult.vectors,
+        embeddingProvider.modelId,
+        embeddingProvider.dimension,
+      );
+
       // Set READY only — never auto-publish! Admin must explicitly publish.
       await tx.documentVersion.update({
         where: { id: run.documentVersionId },
@@ -113,6 +136,8 @@ export async function processIngestionRun(deps: {
           metadata: {
             ingestionRunId: run.id,
             chunkCount: chunks.length,
+            embeddingModelId: embeddingProvider.modelId,
+            embeddingDimension: embeddingProvider.dimension,
           },
         },
       });
@@ -121,15 +146,29 @@ export async function processIngestionRun(deps: {
     return { status: 'SUCCEEDED' };
   } catch (err) {
     const errorCode =
-      err instanceof ExtractionError ? err.errorCode : 'INGESTION_FAILED';
+      err instanceof ExtractionError || err instanceof ProviderCallError
+        ? err.errorCode
+        : 'INGESTION_FAILED';
     const finishedAt = clock.now();
 
     await prisma.$transaction(async (tx) => {
+      const freshVersion = await tx.documentVersion.findFirst({
+        where: { id: run.documentVersionId, workspaceId: run.workspaceId },
+        select: { processingStatus: true },
+      });
+      if (!freshVersion || freshVersion.processingStatus !== 'PROCESSING') {
+        return;
+      }
+
       await tx.chunk.deleteMany({
         where: { documentVersionId: run.documentVersionId },
       });
       await tx.documentVersion.updateMany({
-        where: { id: run.documentVersionId, workspaceId: run.workspaceId },
+        where: {
+          id: run.documentVersionId,
+          workspaceId: run.workspaceId,
+          processingStatus: 'PROCESSING',
+        },
         data: { processingStatus: 'FAILED', errorCode },
       });
       await tx.ingestionRun.update({
@@ -162,6 +201,10 @@ export async function processGenerationRun(deps: {
   provider: DraftGenerationProvider;
   generationRunId: string;
   clock: Clock;
+  embeddingProvider?: EmbeddingProvider;
+  retrievalMode?: 'auto' | 'vector' | 'keyword';
+  enforceBudget?: boolean;
+  reserveTokens?: number;
   sleepMs?: (ms: number) => Promise<void>;
   baseBackoffMs?: number;
   maxRetryDelayMs?: number;
@@ -176,6 +219,10 @@ export async function processGenerationRun(deps: {
     provider,
     generationRunId,
     clock,
+    embeddingProvider = createEmbeddingProviderFromEnv(),
+    retrievalMode = 'auto',
+    enforceBudget = provider.mode === 'live',
+    reserveTokens = DEFAULT_ATTEMPT_RESERVE_TOKENS,
     sleepMs = (ms) => new Promise((r) => setTimeout(r, ms)),
     baseBackoffMs = 50,
     maxRetryDelayMs = 2000,
@@ -237,17 +284,52 @@ export async function processGenerationRun(deps: {
     }));
 
   const queryText = [run.ticket.subject, ...customerMessages.map((m) => m.body)].join(' ');
-  const retrievedChunks = await knowledgeRepo.retrieveActiveChunksKeyword(
-    run.workspaceId,
-    queryText,
-    5,
-  );
+  let retrievedChunks;
+  if (retrievalMode === 'keyword') {
+    retrievedChunks = await knowledgeRepo.retrieveActiveChunksKeyword(
+      run.workspaceId,
+      queryText,
+      5,
+    );
+  } else {
+    const queryEmbed = await embeddingProvider.embedTexts([queryText]);
+    const vectorHits = await knowledgeRepo.retrieveActiveChunksVector(
+      run.workspaceId,
+      queryEmbed.vectors[0]!,
+      embeddingProvider.modelId,
+      embeddingProvider.dimension,
+      5,
+    );
+    if (vectorHits.length > 0 || retrievalMode === 'vector') {
+      retrievedChunks = vectorHits.map((v) => ({
+        chunkId: v.chunkId,
+        documentId: v.documentId,
+        documentVersionId: v.documentVersionId,
+        documentTitle: v.documentTitle,
+        versionNo: v.versionNo,
+        page: v.page,
+        section: v.section,
+        text: v.text,
+      }));
+    } else {
+      retrievedChunks = await knowledgeRepo.retrieveActiveChunksKeyword(
+        run.workspaceId,
+        queryText,
+        5,
+      );
+    }
+  }
 
-  const ruleEval = evaluatePolicyWindows({
+  const ruleEval = detectTicketRuleSummary({
     order: run.ticket.order
-      ? { status: run.ticket.order.status, deliveredAt: run.ticket.order.deliveredAt }
+      ? {
+          status: run.ticket.order.status,
+          deliveredAt: run.ticket.order.deliveredAt,
+          items: run.ticket.order.items.map((i) => ({ sku: i.sku, quantity: i.quantity })),
+        }
       : null,
     firstIssueReportedAt: run.ticket.firstIssueReportedAt,
+    customerTexts: customerMessages.map((m) => m.body),
   });
 
   const generationRequest: DraftGenerationRequest = {
@@ -274,7 +356,13 @@ export async function processGenerationRun(deps: {
     retrievedChunks,
     ruleSummary: {
       eligibility: ruleEval.missingOrDamaged48h,
+      changeOfMind7d: ruleEval.changeOfMind7d,
+      elapsedHours: ruleEval.elapsedHours,
+      contradiction: ruleEval.contradiction,
       missingFacts: ruleEval.missingFacts,
+      claimType: ruleEval.claimType,
+      statedReceivedQuantity: ruleEval.statedReceivedQuantity,
+      computedMissingQuantity: ruleEval.computedMissingQuantity,
     },
   };
 
@@ -285,24 +373,48 @@ export async function processGenerationRun(deps: {
   const maxAttempts = 3;
 
   for (let attemptNo = startAttempt; attemptNo <= maxAttempts; attemptNo += 1) {
+    const budgetCheck = await knowledgeRepo.reserveGenerationAttemptBudget({
+      workspaceId: run.workspaceId,
+      runId: run.id,
+      attemptNo,
+      provider: provider.providerName,
+      modelId: provider.modelId,
+      reservedTokens: reserveTokens,
+      isMock: provider.mode === 'mock',
+      enforceBudget,
+      now: clock.now(),
+    });
+
+    if (!budgetCheck.allowed) {
+      await prisma.$transaction(async (tx) => {
+        await tx.generationRun.update({
+          where: { id: run.id },
+          data: { status: 'FAILED', errorCode: 'BUDGET_EXCEEDED' },
+        });
+        await tx.auditEvent.create({
+          data: {
+            workspaceId: run.workspaceId,
+            actorId: null,
+            actorType: 'SYSTEM',
+            action: 'generation.budget_exceeded',
+            entityType: 'GenerationRun',
+            entityId: run.id,
+            requestId: run.id,
+            metadata: {
+              ticketId: run.ticketId,
+              dailyTokenBudget: budgetCheck.dailyTokenBudget,
+              committedPlusReserved: budgetCheck.committedPlusReserved,
+              attemptNo,
+            },
+          },
+        });
+      });
+      return { status: 'FAILED', errorCode: 'BUDGET_EXCEEDED' };
+    }
+
     await prisma.generationRun.update({
       where: { id: run.id },
       data: { attempts: attemptNo },
-    });
-
-    await prisma.usageLedger.upsert({
-      where: { runId_attemptNo: { runId: run.id, attemptNo } },
-      update: { status: 'RESERVED' },
-      create: {
-        workspaceId: run.workspaceId,
-        runId: run.id,
-        attemptNo,
-        provider: provider.providerName,
-        modelId: provider.modelId,
-        reservedTokens: 500,
-        isMock: provider.mode === 'mock',
-        status: 'RESERVED',
-      },
     });
 
     const startedMs = Date.now();
@@ -310,20 +422,14 @@ export async function processGenerationRun(deps: {
       const providerRes = await provider.generateDraft(generationRequest);
       validatedOutput = validateModelDraftOutput(providerRes.output, retrievedChunks);
 
-      const totalTokens =
-        providerRes.promptTokens !== null && providerRes.completionTokens !== null
-          ? providerRes.promptTokens + providerRes.completionTokens
-          : null;
-
-      await prisma.usageLedger.update({
-        where: { runId_attemptNo: { runId: run.id, attemptNo } },
-        data: {
-          promptTokens: providerRes.promptTokens,
-          completionTokens: providerRes.completionTokens,
-          totalTokens,
-          latencyMs: providerRes.latencyMs || Math.max(1, Date.now() - startedMs),
-          status: 'SETTLED',
-        },
+      await knowledgeRepo.settleGenerationAttemptBudget({
+        runId: run.id,
+        attemptNo,
+        modelId: provider.modelId,
+        isMock: provider.mode === 'mock',
+        promptTokens: providerRes.promptTokens,
+        completionTokens: providerRes.completionTokens,
+        latencyMs: providerRes.latencyMs || Math.max(1, Date.now() - startedMs),
       });
       break;
     } catch (err) {
@@ -342,12 +448,12 @@ export async function processGenerationRun(deps: {
         retryable = true;
       }
 
-      await prisma.usageLedger.update({
-        where: { runId_attemptNo: { runId: run.id, attemptNo } },
-        data: {
-          latencyMs: Math.max(1, Date.now() - startedMs),
-          status: 'FAILED',
-        },
+      await knowledgeRepo.failGenerationAttemptBudget({
+        runId: run.id,
+        attemptNo,
+        modelId: provider.modelId,
+        isMock: provider.mode === 'mock',
+        latencyMs: Math.max(1, Date.now() - startedMs),
       });
 
       if (!retryable || attemptNo >= maxAttempts) {

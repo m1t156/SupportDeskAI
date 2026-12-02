@@ -24,10 +24,11 @@
     "typecheck": "npm run build:packages && npm run typecheck --workspaces --if-present",
     "lint": "eslint .",
     "test": "vitest run tests/unit tests/api/health.test.ts",
-    "test:integration": "vitest run --no-file-parallelism tests/api/readiness.integration.test.ts tests/api/m1-core-desk.integration.test.ts tests/api/m2-review-workflow.integration.test.ts tests/api/m3-knowledge-and-mock-ai.integration.test.ts",
+    "test:integration": "vitest run --no-file-parallelism tests/api/readiness.integration.test.ts tests/api/m1-core-desk.integration.test.ts tests/api/m2-review-workflow.integration.test.ts tests/api/m3-knowledge-and-mock-ai.integration.test.ts tests/api/m4-pgvector-budget-eval.integration.test.ts",
     "dev:api": "npm run dev --workspace=@supportdesk/api",
     "dev:worker": "npm run dev --workspace=@supportdesk/worker",
-    "dev:web": "npm run dev --workspace=@supportdesk/web"
+    "dev:web": "npm run dev --workspace=@supportdesk/web",
+    "eval": "tsx evals/run-eval.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",

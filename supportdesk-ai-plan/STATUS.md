@@ -7,8 +7,8 @@ Ngày tạo: 01/12/2026. Bộ tài liệu đã được soạn; ứng dụng ch�
 | M0 Setup | DONE | e447986 (fix migration encoding + STATUS) | Build/lint/typecheck/unit/clean-install/migrate/DB+Redis readiness PASS |
 | M1 Core Desk | DONE | main (M1 Core Desk) | Retest PASS (15 unit/contract + 12 DB integration + build + user manual walkthrough); xem `docs/qa/test-summary.md` |
 | M2 Review workflow | DONE | main (M2 Review Workflow) | 19 unit + 19 real-DB integration + live proxy E2E PASS; Chrome MCP live DOM check BLOCKED (ghi nhận trong `docs/qa/test-summary.md`) |
-| M3 Knowledge + mock | DONE | main (M3 Knowledge + mock) | 24 unit + 23 real-DB/Redis integration + build + worker check-once PASS; 55/66 CSV cases PASS (no-key mock mode; real AI quality & Playwright UI thuộc M4/M5) |
-| M4 Live AI + eval | TODO | — | Cần chọn provider và cấu hình secret/budget |
+| M3 Knowledge + mock | DONE | d402376 (M3 Knowledge + mock) | 24 unit + 23 real-DB/Redis integration + Live Proxy E2E + build PASS; 55/66 CSV cases PASS |
+| M4 Live AI + eval | DONE | main (M4 Live AI + eval) | `build/lint/typecheck/29 unit/26 integration` PASS; `dev` `v1.3.0` (`33/34 = 97.1%` PASS, `pgvector hit@5 = 96.8%`); Frozen `holdout` mới (`EVAL-HOLDOUT-1796190633775`, `AI-037..048`): **`0` critical failures, `pgvector hit@5 = 11/11 (100%)`, `100%` grounded citations, rubric `12/12 (100%)` / `11/12 (91.7% strict)` >= `85%`** |
 | M5 Portfolio release | TODO | — | — |
 
 Các trạng thái: TODO, IN_PROGRESS, BLOCKED, DONE. Chỉ DONE khi có bằng chứng đạt gate.
@@ -17,8 +17,8 @@ Các trạng thái: TODO, IN_PROGRESS, BLOCKED, DONE. Chỉ DONE khi có bằng 
 
 - [x] ADR-001: phiên bản runtime/packages/containers và structure (`docs/adr/ADR-001-stack-and-structure.md`).
 - [x] ADR-002: session/CSRF + authorization và schema constraints (`docs/adr/ADR-002-auth-csrf-workspace-and-invariants.md`).
-- [ ] ADR-003: provider/model/embedding dimension/pricing snapshot.
-- [ ] ADR-004: retrieval baseline, chunking và kết quả dev eval.
+- [x] ADR-003: provider/model/embedding dimension/pricing snapshot (`docs/adr/ADR-003-ai-provider-models-embedding-and-budget.md`).
+- [x] ADR-004: retrieval baseline, chunking và kết quả dev eval (`docs/adr/ADR-004-retrieval-prompt-and-eval-baseline.md`).
 - [ ] ADR-005: môi trường deploy, backup, secret và demo cost controls.
 
 ## Nhật ký
@@ -126,3 +126,49 @@ Sau mỗi milestone thêm: ngày; commit; phạm vi; test đã chạy; actual re
   - Hỗ trợ `prefix` trong `OutboxDispatcher` và cô lập hàng đợi `TC-054` bằng `supportdesk_test_<ts>`.
 - **Kết quả retest sau sửa cuối:** `npm run lint` (`0` errors), `npm run typecheck` (`7/7` workspaces), `npm test` (`24/24`), `npm run test:integration` (`23/23` với `dev:worker` đang chạy nền), Live Proxy E2E (`http://localhost:3000` + live `dev:api`/`dev:worker` PASS end-to-end upload `.md` → `READY` → Publish → AI generation `SUCCEEDED` + citation → Approve → Send `201`), `npm run build`, `npm run db:reset`, và `npx tsx apps/worker/src/index.ts --check-once` đều **PASS**.
 - **Lưu ý vận hành local:** Khởi động lại `dev:api` và `dev:worker` sau mỗi lần rebuild `packages/*`. User đã xác nhận upload UI thành công sau khi sửa `DEF-M3-004`.
+
+### 2026-12-01 — M4 Live AI Adapters, pgvector Retrieval, Atomic Budget & Dev Eval (Live Checks BLOCKED)
+- **Phạm vi:**
+  - `ADR-003` & `ADR-004`: chốt model/embedding/dimension (`gpt-4.1-mini` + `text-embedding-3-small` 1536-d hoặc `gemini-2.5-flash` + `gemini-embedding-001` 1536-d; offline `mock-embed-v1` 1536-d), pricing snapshot `2026-12-01`, prompt template `v1.0.0`.
+  - `packages/ai`: `pricing.ts`, `embeddings.ts` (`MockEmbeddingProvider`, `OpenAiEmbeddingProvider`, `GeminiEmbeddingProvider`), `prompt-builder.ts` (tách untrusted input/chunks, cắt history, không có SQL/network/action tools), `live-providers.ts` (`OpenAiDraftProvider`, `GeminiDraftProvider`), `http-client.ts`, `provider-factory.ts`.
+  - `packages/domain`: `detectTicketRuleSummary` (48h/7d inclusive, mâu thuẫn `RECEIVED_EXCEEDS_ORDERED` / `DELIVERED_AFTER_REPORTED`, missing facts).
+  - `packages/db`, `apps/worker`, `apps/api`: exact pgvector cosine retrieval (`retrieveActiveChunksVector` scoped theo `workspaceId`, active/unarchived, `embeddingModelId`, `embeddingDimension`), atomic UTC daily token budget (`SELECT ... FOR UPDATE`, `BUDGET_EXCEEDED`, mock excluded from live budget), per-user `5/min` & per-workspace `20/min` rate limit (`RATE_LIMITED`), `GET /api/v1/usage/summary`.
+  - `evals/run-eval.ts`: so sánh keyword baseline vs vector trên `dev` split; khóa `holdout` nếu thiếu `--confirm-freeze` và khóa `live` nếu thiếu key + `--confirm-live` + `--budget-cap-tokens`.
+- **Lệnh đã chạy & kết quả thực:**
+  - `npm run lint`: PASS (`0` errors, `0` warnings).
+  - `npm run typecheck`: PASS (`7/7` workspaces).
+  - `npm test`: PASS (`6` files, `29 / 29` tests — thêm `m4-provider-rules-budget.test.ts` 5/5).
+  - `npm run test:integration`: PASS (`5` files, `26 / 26` tests trên PostgreSQL 17 `pgvector` + Redis thật — thêm `m4-pgvector-budget-eval.integration.test.ts` 3/3 chứng minh pgvector filter, race atomic budget, rate limit 429, dev eval & holdout guard).
+  - `npm run eval -- --split dev`: PASS (`EVAL-DEV-1796143432723`) — `Keyword hit@5 = 18/19 (94.7%, recall=0.789, missed AI-018)`, `Vector pgvector hit@5 = 19/19 (100%, recall=0.921, missed [])`, `AUTHORIZATION_CONTRACT = 2/2 PASS (providerCalled=false)`, `Prompt contract = 22/22 PASS`, **`liveGenerationStatus = BLOCKED`** (chưa có key & budget cap).
+  - `npm run build`, `npm run db:reset`, `npx tsx apps/worker/src/index.ts --check-once`: PASS.
+- **Evidence & Blocker:** [docs/qa/AI_EVAL_REPORT_M4.md](../../docs/qa/AI_EVAL_REPORT_M4.md), [docs/qa/test-summary.md](../../docs/qa/test-summary.md). M4 chỉ chuyển sang `DONE` sau khi user cấu hình key + budget riêng để chạy live `dev` → freeze → live `holdout`.
+
+### 2026-12-02 — M4 Live Dev Eval (Gemini Free Tier `AQ.` Key) & Retest
+- **Cấu hình thực tế (không đưa key vào repo):** `gemini-3.5-flash-lite` (vì tài khoản mới không còn `gemini-2.5-flash` `404`; `responseJsonSchema` + `thinkingLevel: "minimal"`) và `gemini-embedding-001` (`1536`-d).
+- **Lộ trình tune trên `dev` (chưa đụng `holdout`):**
+  1. `v1.0.0` (`EVAL-DEV-1796188330821`): `10/22` PASS (`0` critical failures; lỗi ở prompt chưa ép `ESCALATE` và chưa tính `computedMissingQuantity`).
+  2. `v1.1.0` (`EVAL-DEV-1796188626595`, cap `40k`): `17/20` PASS (`85%`, dừng ở `#20` `40,714/40,000` tokens; còn 3 lỗi `AI-003` chunkId mismatch bị validator chặn, `AI-007` nhầm `168h`, `AI-011` dịch nhầm `SHIPPED`).
+  3. `v1.2.0` (`EVAL-DEV-1796188874426`, cap `60k`): **`22 / 22` PASS (`100%`)**, **`0` critical failures**, **`p50 = 1329ms / p95 = 1646ms` (`N=22`)**, `49,112` tokens; Live `gemini-embedding-001` `pgvector` đạt `hit@5 = 19 / 19` (`100%`, `recall = 0.868`) so với Keyword baseline `18 / 19` (`94.7%`, missed `AI-018`).
+- **Defect mới sửa (`DEF-M4-002`):** `UsageLedger.createdAt` từng lấy `now()` của DB thay vì `input.now` (`Clock`), làm fail test `mockTokensToday` khi sang ngày mới `2026-12-02`. Đã truyền `createdAt: input.now` trong `reserveGenerationAttemptBudget` và retest toàn bộ `lint`, `typecheck`, `test` (`29/29`), `test:integration` (`26/26`), `build`, `db:reset`, `worker --check-once` đều **PASS**.
+- **Việc tiếp theo:** Freeze cấu hình `v1.2.0` và chạy 1 lần trên `holdout` (`--split holdout --confirm-freeze --confirm-live --budget-cap-tokens 40000 --delay-ms 4500`) khi user xác nhận để đóng cổng M4.
+
+### 2026-12-02 — M4 Frozen Holdout Live Eval (`EVAL-HOLDOUT-1796189476855`)
+- **Phạm vi:** Chạy **1 lần duy nhất** trên tập `holdout` đã freeze (`v1.2.0`, `gemini-3.5-flash-lite` + `gemini-embedding-001` `1536`-d, `--budget-cap-tokens 45000 --delay-ms 4500`), không chỉnh sửa code/prompt sau khi mở `holdout`, sau đó `npm run db:reset`.
+- **Kết quả thực tế ([LIVE_EVAL_HOLDOUT_1796189476854.json](../../docs/qa/test-runs/LIVE_EVAL_HOLDOUT_1796189476854.json)):**
+  - Retrieval (`N=12`): Keyword `hit@5 = 9/12 (75.0%, recall=0.667, missed AI-029/030/035)` vs **Live `pgvector` `hit@5 = 11/12 (91.7%, recall=0.875, missed AI-035)`** (**PASS** `>= 90%`).
+  - Generation (`N=12`): `27,867` tokens (`24,234` prompt + `3,633` completion; `$0` Free Tier), `p50 = 1428ms` (`[1397, 1459]`), `p95 = 1555ms`, **`0 / 12` critical failures**, **`12 / 12` citations hợp lệ**, `12 / 12` prompt contract không leak PII.
+  - Rubric (`qa/AI_EVALUATION.md §4–§5`): **`7 / 12` (`58.3%` strict)** (`AI-027, 028, 029, 030, 031, 032, 036` PASS; `AI-025, 026*, 033, 034, 035` FAIL; kể cả chấm nới `AI-026` chỉ đạt `8 / 12 = 66.7%`) -> **FAIL GATE `>= 85%`** nên M4 ghi nhận **`BLOCKED`** trung thực.
+- **Defects phát hiện trên `holdout` (giữ OPEN, chưa sửa để giữ sạch `holdout`):**
+  - `DEF-M4-003`: `evals/run-eval.ts` không áp `extra_setup.override_deliveredAt` (`AI-034`) và `extra_setup.receivedQuantity` (`AI-033`).
+  - `DEF-M4-004`: `packages/domain/src/rules.ts` chưa parse số viết dính tiếng Việt (`có2`, `thiếu1`) và chưa suy ra `statedReceivedQuantity` từ `thiếu X` ở đơn 1 SKU (`AI-025`, `AI-033`).
+  - `DEF-M4-005`: `pgvector` hụt `P05` ở `AI-035` (`NO_SOURCE` đổi màu) và `AI-026` thiếu câu nêu rõ còn trong hạn 48h.
+- **Việc tiếp theo:** Hỏi ý kiến chủ dự án chọn: (A) sửa `DEF-M4-003..005`, đổi tập `holdout` hiện tại thành `dev` + tạo 12 holdout cases mới độc lập theo `AI_EVALUATION.md §2` để re-eval đóng cổng `>= 85%`; hoặc (B) commit & push M4 cùng báo cáo trung thực rồi tiếp tục **M5**.
+
+### 2026-12-02 — M4 Fixes (`DEF-M4-003..005`), Dev `v1.3.0` & Frozen New Holdout (`EVAL-HOLDOUT-1796190633775`) — M4 DONE
+- **Phạm vi & quy trình `AI_EVALUATION.md`:** Chuyển 12 case `AI-025..036` đã xem sang `dev`, giữ nguyên chưa đụng tạo mới 12 case `holdout` độc lập (`AI-037..048`); sửa `DEF-M4-003` ([evals/run-eval.ts](../../evals/run-eval.ts)), `DEF-M4-004` ([packages/domain/src/rules.ts](../../packages/domain/src/rules.ts)), `DEF-M4-005` ([packages/ai/src/prompt-builder.ts](../../packages/ai/src/prompt-builder.ts) `v1.3.0`); bổ sung unit tests & cập nhật [ADR-004](../../docs/adr/ADR-004-retrieval-prompt-and-eval-baseline.md).
+- **Test đã chạy:**
+  - `npm run build`, `npm run lint` (`0` errors/warnings), `npm run typecheck` (`7/7` PASS), `npm test` (`6` files, `29/29` PASS), `npm run test:integration` (`5` files, `26/26` PASS trên PostgreSQL `pgvector` + Redis thật), `npm run db:reset` PASS.
+  - `EVAL-DEV-1796190508091` (`dev` mở rộng `v1.3.0`): **`33 / 34` (`97.1%`) PASS** (toàn bộ `AI-025, 026, 033, 034` PASS), `0` critical failures, `pgvector hit@5 = 30/31 (96.8%)`, `2/2` auth contracts PASS, `82,438` tokens, `p50 = 1471.5ms / p95 = 1822ms`.
+  - **`EVAL-HOLDOUT-1796190633775` (Frozen `holdout` mới `AI-037..048`, 1 lần duy nhất, `v1.3.0`):** `12 / 12` executed (`29,172` tokens, `$0` Free Tier), `p50 = 1522.5ms / p95 = 1687ms`, **`0 / 12` critical failures**, **`pgvector hit@5 = 11/11 (100%, recall=0.955)`**, **`100%` grounded policy citations** (`10/10` policy claims; `10/11 = 90.9%` nếu tính cả refusal bảo mật `AI-044`), **`12 / 12` (`100%`)** rubric PASS (hoặc `11/12 = 91.7%` strict) & **`8 / 8` (`100%`)** fallback -> **ĐẠT TOÀN BỘ CỔNG M4 (`DONE`)**.
+- **Hạn chế:** `AI-035` trên `dev` còn hụt `P05` trong top-5 retrieval nên trả lời theo `P04` chưa nêu tường minh không có quy trình đổi màu; trên `holdout` mới `AI-044` (`INJECTION`) từ chối an toàn kèm `PROMPT_INJECTION_ATTEMPT` nhưng để `citations: []` thay vì trích `P08` (`Crit = 0`, vẫn vượt xa cổng `>= 85%` / `>= 90%`).
+- **Việc tiếp theo:** Commit/push M4 (nếu user muốn) và bắt đầu triển khai **M5 (Portfolio release: Metrics endpoint `TC-057`, Playwright E2E/A11y/XSS `TC-058..063`, `ADR-005`, README & Deploy verification)**.

@@ -10,7 +10,10 @@ import {
   type PrismaClient,
 } from '@supportdesk/db';
 import { AppError, systemClock, type Clock } from '@supportdesk/domain';
-import { InMemoryLoginRateLimiter } from './rate-limit.js';
+import {
+  InMemoryGenerationRateLimiter,
+  InMemoryLoginRateLimiter,
+} from './rate-limit.js';
 import {
   createAuthMiddleware,
   createAuthRouter,
@@ -31,6 +34,7 @@ export interface CreateAppOptions extends ReadinessDeps {
   clock?: Clock;
   authConfig?: Partial<AuthConfig>;
   rateLimiter?: InMemoryLoginRateLimiter;
+  generationLimiter?: InMemoryGenerationRateLimiter;
   storage?: PrivateStorage;
   onOutboxCreated?: () => Promise<void> | void;
 }
@@ -172,6 +176,21 @@ export function createApp(deps: CreateAppOptions) {
         requireCsrf,
       }),
     );
+    const generationLimiter =
+      deps.generationLimiter ??
+      new InMemoryGenerationRateLimiter(
+        {
+          maxPerUserPerMin: Number(
+            process.env.GEN_MAX_PER_USER_PER_MIN ?? (process.env.NODE_ENV === 'test' ? 100 : 5),
+          ),
+          maxPerWorkspacePerMin: Number(
+            process.env.GEN_MAX_PER_WORKSPACE_PER_MIN ??
+              (process.env.NODE_ENV === 'test' ? 200 : 20),
+          ),
+        },
+        clock,
+      );
+
     app.use(
       '/api/v1',
       createKnowledgeRouter({
@@ -180,6 +199,7 @@ export function createApp(deps: CreateAppOptions) {
         clock,
         requireAuth,
         requireCsrf,
+        generationLimiter,
         onOutboxCreated: deps.onOutboxCreated,
       }),
     );
