@@ -226,7 +226,9 @@ export function detectTicketRuleSummary(input: {
     combined.includes('missing') ||
     combined.includes('nhận1') ||
     combined.includes('nhận 1') ||
-    combined.includes('received')
+    combined.includes('received') ||
+    qtySignals.receivedQuantity !== null ||
+    qtySignals.missingQuantity !== null
   ) {
     claimType = 'MISSING';
     missingFacts.delete('itemConditionUnopened');
