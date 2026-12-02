@@ -93,21 +93,12 @@ export default function MetricsPage() {
     <>
       <AppHeader me={me} />
       <main className="container">
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: '0.75rem',
-            flexWrap: 'wrap',
-            marginBottom: '1rem',
-          }}
-        >
+        <div className="page-head">
           <div>
-            <h1 style={{ margin: 0, fontSize: '1.35rem' }}>
+            <h1 className="page-title">
               QA &amp; AI Metrics ({me.workspace.code})
             </h1>
-            <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.88rem', color: 'var(--muted)' }}>
+            <p className="page-subtitle">
               Tách biệt rõ chi phí Mock và Live; giá trị chưa xác định được ghi{' '}
               <code>unknown</code>, không giả lập bằng $0.
             </p>
@@ -196,45 +187,40 @@ export default function MetricsPage() {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <section
-              className="card"
+              className="stat-grid"
               aria-label="Tổng quan vận hành AI"
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
-                gap: '0.75rem',
-              }}
             >
-              <div>
-                <div style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>Tổng runs</div>
-                <strong style={{ fontSize: '1.25rem' }}>{metrics.totals.totalRuns}</strong>
-                <div style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
+              <div className="stat-card">
+                <div className="stat-label">Tổng runs</div>
+                <strong className="stat-value">{metrics.totals.totalRuns}</strong>
+                <div className="stat-meta">
                   OK: {metrics.totals.succeededRuns} · Fail: {metrics.totals.failedRuns} · Cancel:{' '}
                   {metrics.totals.cancelledRuns}
                 </div>
               </div>
-              <div>
-                <div style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>Mock Usage</div>
-                <strong style={{ fontSize: '1.25rem' }}>{metrics.totals.mockTokens} tokens</strong>
-                <div style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
+              <div className="stat-card">
+                <div className="stat-label">Mock Usage</div>
+                <strong className="stat-value">{metrics.totals.mockTokens} tokens</strong>
+                <div className="stat-meta">
                   {metrics.totals.mockAttempts} attempts · Không tính phí live ($0)
                 </div>
               </div>
-              <div>
-                <div style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>Live Usage</div>
-                <strong style={{ fontSize: '1.25rem' }}>{metrics.totals.liveTokens} tokens</strong>
-                <div style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
+              <div className="stat-card">
+                <div className="stat-label">Live Usage</div>
+                <strong className="stat-value">{metrics.totals.liveTokens} tokens</strong>
+                <div className="stat-meta">
                   {metrics.totals.liveAttempts} attempts · Pricing: {metrics.pricingVersion}
                 </div>
               </div>
-              <div>
-                <div style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>Live Estimated Cost</div>
-                <strong style={{ fontSize: '1.25rem' }}>
+              <div className="stat-card">
+                <div className="stat-label">Live Estimated Cost</div>
+                <strong className="stat-value">
                   {metrics.totals.hasUnknownLiveCost && metrics.totals.liveKnownCostMicros === 0
                     ? 'unknown'
                     : formatMicrosUsd(metrics.totals.liveKnownCostMicros)}
                 </strong>
                 {metrics.totals.hasUnknownLiveCost ? (
-                  <div style={{ fontSize: '0.8rem', color: 'var(--warn)' }}>
+                  <div className="stat-meta" style={{ color: 'var(--warn)' }}>
                     Bao gồm bản ghi unknown cost/tokens
                   </div>
                 ) : null}
@@ -242,37 +228,36 @@ export default function MetricsPage() {
             </section>
 
             <section className="card" aria-label="Chi tiết theo model">
-              <h2 style={{ marginTop: 0, fontSize: '1.05rem' }}>Thống kê theo Model</h2>
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem' }}>
+              <h2 className="section-title" style={{ marginBottom: '0.85rem' }}>
+                Thống kê theo Model
+              </h2>
+              <div className="table-wrap">
+                <table className="data-table">
                   <thead>
-                    <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border)' }}>
-                      <th style={{ padding: '0.45rem' }}>Mode</th>
-                      <th style={{ padding: '0.45rem' }}>Provider / Model</th>
-                      <th style={{ padding: '0.45rem' }}>Attempts</th>
-                      <th style={{ padding: '0.45rem' }}>Tokens</th>
-                      <th style={{ padding: '0.45rem' }}>Avg Latency</th>
-                      <th style={{ padding: '0.45rem' }}>Cost</th>
+                    <tr>
+                      <th>Mode</th>
+                      <th>Provider / Model</th>
+                      <th>Attempts</th>
+                      <th>Tokens</th>
+                      <th>Avg Latency</th>
+                      <th>Cost</th>
                     </tr>
                   </thead>
                   <tbody>
                     {metrics.byModel.map((row) => (
-                      <tr
-                        key={`${row.mode}:${row.provider}:${row.modelId}`}
-                        style={{ borderBottom: '1px solid var(--border)' }}
-                      >
-                        <td style={{ padding: '0.45rem' }}>
+                      <tr key={`${row.mode}:${row.provider}:${row.modelId}`}>
+                        <td>
                           <span className="badge">{row.mode.toUpperCase()}</span>
                         </td>
-                        <td style={{ padding: '0.45rem' }}>
+                        <td>
                           <code>{row.provider}</code> / <code>{row.modelId}</code>
                         </td>
-                        <td style={{ padding: '0.45rem' }}>{row.attempts}</td>
-                        <td style={{ padding: '0.45rem' }}>{row.tokens}</td>
-                        <td style={{ padding: '0.45rem' }}>
+                        <td className="mono">{row.attempts}</td>
+                        <td className="mono">{row.tokens}</td>
+                        <td className="mono">
                           {row.avgLatencyMs !== null ? `${row.avgLatencyMs} ms` : '—'}
                         </td>
-                        <td style={{ padding: '0.45rem' }}>
+                        <td className="mono">
                           {row.mode === 'mock'
                             ? 'mock ($0)'
                             : row.hasUnknownCost

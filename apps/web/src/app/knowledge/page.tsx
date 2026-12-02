@@ -200,19 +200,10 @@ export default function KnowledgePage() {
     <>
       {me ? <AppHeader me={me} /> : null}
       <main className="container">
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: '0.75rem',
-            flexWrap: 'wrap',
-            marginBottom: '1rem',
-          }}
-        >
+        <div className="page-head">
           <div>
-            <h1 style={{ margin: 0, fontSize: '1.35rem' }}>Kho tài liệu chính sách</h1>
-            <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.88rem', color: 'var(--muted)' }}>
+            <h1 className="page-title">Kho tài liệu chính sách</h1>
+            <p className="page-subtitle">
               Workspace KB revision hiện tại: <strong>v{currentKbRevision}</strong> · READY ≠
               PUBLISHED (chỉ bản được Publish mới dùng cho truy xuất AI)
             </p>
@@ -324,20 +315,16 @@ export default function KnowledgePage() {
                     </div>
                     <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
                       {doc.archivedAt ? (
-                        <span className="badge" style={{ color: 'var(--danger)' }}>
-                          ARCHIVED
-                        </span>
+                        <span className="badge badge-danger">ARCHIVED</span>
                       ) : doc.activeVersionId ? (
-                        <span className="badge" style={{ color: 'var(--ok)' }}>
-                          PUBLISHED
-                        </span>
+                        <span className="badge badge-ok">PUBLISHED</span>
                       ) : (
                         <span className="badge">CHƯA PUBLISH</span>
                       )}
                       {me?.role === 'ADMIN' && !doc.archivedAt ? (
                         <button
                           type="button"
-                          className="btn btn-danger"
+                          className="btn btn-sm btn-danger"
                           disabled={busy}
                           onClick={() => void handleArchive(doc)}
                         >
@@ -359,10 +346,10 @@ export default function KnowledgePage() {
                         <div
                           key={v.id}
                           style={{
-                            border: '1px solid var(--border)',
-                            borderRadius: '6px',
-                            padding: '0.55rem 0.7rem',
-                            background: isActive ? '#f0fdf4' : '#ffffff',
+                            border: isActive ? '1px solid var(--ok-border)' : '1px solid var(--border)',
+                            borderRadius: 'var(--radius-sm)',
+                            padding: '0.65rem 0.75rem',
+                            background: isActive ? 'var(--ok-bg)' : 'var(--surface-subtle)',
                           }}
                         >
                           <div
@@ -381,9 +368,7 @@ export default function KnowledgePage() {
                             <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
                               <span className="badge">{v.processingStatus}</span>
                               {isActive ? (
-                                <span className="badge" style={{ color: 'var(--ok)' }}>
-                                  ACTIVE
-                                </span>
+                                <span className="badge badge-ok">ACTIVE</span>
                               ) : null}
                               {typeof v.chunkCount === 'number' ? (
                                 <span className="badge">{v.chunkCount} chunks</span>
@@ -401,19 +386,19 @@ export default function KnowledgePage() {
                             style={{
                               display: 'flex',
                               gap: '0.5rem',
-                              marginTop: '0.45rem',
+                              marginTop: '0.5rem',
                               flexWrap: 'wrap',
                             }}
                           >
                             <button
                               type="button"
-                              className="btn"
+                              className="btn btn-sm"
                               onClick={() => void handleInspectVersion(v.id)}
                             >
                               Xem chunks
                             </button>
                             <a
-                              className="btn"
+                              className="btn btn-sm"
                               href={`/api/v1/document-versions/${v.id}/source`}
                               target="_blank"
                               rel="noreferrer"
@@ -423,7 +408,7 @@ export default function KnowledgePage() {
                             {me?.role === 'ADMIN' ? (
                               <button
                                 type="button"
-                                className="btn btn-primary"
+                                className="btn btn-sm btn-primary"
                                 disabled={!canPublish || busy}
                                 onClick={() => void handlePublish(doc, v.id)}
                               >

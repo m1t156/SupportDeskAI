@@ -44,10 +44,49 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="container" style={{ maxWidth: '460px', marginTop: '3rem' }}>
-      <div className="card">
-        <h1 style={{ marginTop: 0 }}>Đăng nhập SupportDesk AI</h1>
-        <p style={{ color: 'var(--muted)', fontSize: '0.92rem' }}>
+    <main className="login-shell">
+      <section aria-label="Giới thiệu hệ thống" style={{ minWidth: 0 }}>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.55rem', marginBottom: '0.9rem' }}>
+          <span className="brand-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+              <path d="M4 6h16v10H7l-3 3V6z" strokeLinejoin="round" />
+            </svg>
+          </span>
+          <span style={{ fontWeight: 700, fontSize: '1.05rem', color: 'var(--navy)' }}>
+            SupportDesk AI
+          </span>
+          <span className="badge badge-primary">Enterprise Desk</span>
+        </div>
+
+        <h1 style={{ margin: '0 0 0.65rem', fontSize: '1.85rem', lineHeight: 1.25, color: 'var(--navy)', letterSpacing: '-0.025em' }}>
+          Điều phối hỗ trợ khách hàng chuẩn kiểm soát doanh nghiệp
+        </h1>
+        <p style={{ margin: '0 0 1.25rem', color: 'var(--muted)', fontSize: '0.95rem', maxWidth: '48ch' }}>
+          Không gian làm việc cô lập theo từng workspace, kiểm tra mốc chính sách tự động và gợi ý
+          bản nháp AI có trích dẫn nguồn trước khi nhân viên duyệt gửi.
+        </p>
+
+        <div className="card-subtle" style={{ display: 'grid', gap: '0.65rem' }}>
+          <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+            <strong>Cô lập đa tenant &amp; RBAC:</strong> Cookie session bảo mật kèm CSRF token; tách
+            biệt dữ liệu giữa <code>WS-A</code> và <code>WS-B</code>.
+          </div>
+          <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+            <strong>Rule Engine &amp; Grounded RAG:</strong> Xác minh hạn 48h/7 ngày không qua LLM;
+            trích dẫn chính xác từng chunk tài liệu đã Publish.
+          </div>
+          <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+            <strong>Human-in-the-loop:</strong> Khóa duyệt theo SHA-256 revision và gửi mô phỏng
+            idempotent vào DB (không gửi email ra ngoài).
+          </div>
+        </div>
+      </section>
+
+      <div className="card" style={{ boxShadow: 'var(--shadow-md)', padding: '1.5rem' }}>
+        <h2 style={{ margin: '0 0 0.3rem', fontSize: '1.25rem', color: 'var(--navy)' }}>
+          Đăng nhập SupportDesk AI
+        </h2>
+        <p style={{ color: 'var(--muted)', fontSize: '0.875rem', margin: '0 0 1rem' }}>
           Dùng tài khoản demo đã seed (dữ liệu hoàn toàn giả lập).
         </p>
 
@@ -63,6 +102,7 @@ export default function LoginPage() {
               className="input"
               required
               autoComplete="email"
+              placeholder="agent_a@supportdesk.invalid"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
@@ -90,8 +130,8 @@ export default function LoginPage() {
           </button>
         </form>
 
-        <div style={{ marginTop: '1rem', borderTop: '1px solid var(--border)', paddingTop: '0.75rem' }}>
-          <div style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.4rem' }}>
+        <div style={{ marginTop: '1.1rem', borderTop: '1px solid var(--border)', paddingTop: '0.9rem' }}>
+          <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--muted)', marginBottom: '0.5rem' }}>
             Chọn nhanh email tài khoản seed (mật khẩu xem trong file .env):
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
@@ -104,8 +144,7 @@ export default function LoginPage() {
               <button
                 key={acc.email}
                 type="button"
-                className="btn"
-                style={{ fontSize: '0.8rem', padding: '0.3rem 0.55rem' }}
+                className="btn btn-sm"
                 onClick={() => setEmail(acc.email)}
               >
                 {acc.label}

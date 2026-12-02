@@ -193,17 +193,13 @@ export default function TicketsInboxPage() {
     <>
       <AppHeader me={me} />
       <main className="container">
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: '0.75rem',
-            flexWrap: 'wrap',
-            marginBottom: '1rem',
-          }}
-        >
-          <h1 style={{ margin: 0 }}>Hộp thư Ticket ({me.workspace.name})</h1>
+        <div className="page-head">
+          <div>
+            <h1 className="page-title">Hộp thư Ticket ({me.workspace.name})</h1>
+            <p className="page-subtitle">
+              Quản lý yêu cầu hỗ trợ, liên kết đơn hàng và duyệt phản hồi theo từng workspace.
+            </p>
+          </div>
           <button
             ref={openBtnRef}
             type="button"
@@ -297,24 +293,25 @@ export default function TicketsInboxPage() {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
             {tickets.map((t) => (
-              <article key={t.id} className="card">
+              <article key={t.id} className="ticket-row">
                 <div
                   style={{
                     display: 'flex',
                     justifyContent: 'space-between',
                     gap: '0.75rem',
                     flexWrap: 'wrap',
+                    alignItems: 'flex-start',
                   }}
                 >
-                  <div>
+                  <div style={{ minWidth: 0, flex: '1 1 320px' }}>
                     <Link
                       href={`/tickets/${t.id}`}
-                      style={{ fontSize: '1.05rem', fontWeight: 700 }}
+                      style={{ fontSize: '1.02rem', fontWeight: 650, color: 'var(--navy)' }}
                     >
                       {t.code ? `[${t.code}] ` : ''}
                       {t.subject}
                     </Link>
-                    <div style={{ fontSize: '0.88rem', color: 'var(--muted)', marginTop: '0.25rem' }}>
+                    <div style={{ fontSize: '0.84rem', color: 'var(--muted)', marginTop: '0.3rem' }}>
                       Khách: <strong>{t.customer.displayName}</strong>
                       {t.orderCode ? ` · Đơn: ${t.orderCode}` : ''}
                       {t.assignee ? ` · Phụ trách: ${t.assignee.displayName}` : ' · Chưa gán'}
@@ -322,7 +319,7 @@ export default function TicketsInboxPage() {
                   </div>
                   <div style={{ textAlign: 'right' }}>
                     <span className={`badge badge-${t.status.toLowerCase()}`}>{t.status}</span>
-                    <div style={{ fontSize: '0.82rem', color: 'var(--muted)', marginTop: '0.25rem' }}>
+                    <div className="mono" style={{ fontSize: '0.78rem', color: 'var(--muted-soft)', marginTop: '0.35rem' }}>
                       v{t.version} · Báo lúc: {formatVietnamTime(t.firstIssueReportedAt)}
                     </div>
                   </div>

@@ -86,7 +86,14 @@ export default function AuditPage() {
     <>
       <AppHeader me={me} />
       <main className="container">
-        <h1 style={{ marginTop: 0 }}>Nhật ký Audit ({me.workspace.code})</h1>
+        <div className="page-head">
+          <div>
+            <h1 className="page-title">Nhật ký Audit ({me.workspace.code})</h1>
+            <p className="page-subtitle">
+              Theo dõi toàn bộ thao tác thay đổi trạng thái, duyệt nháp, gửi mô phỏng và publish tài liệu.
+            </p>
+          </div>
+        </div>
 
         <section className="card" style={{ marginBottom: '1rem' }}>
           <form

@@ -1,13 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { MeDto } from '@supportdesk/contracts';
 import { apiRequest, setCsrfToken } from '../lib/api-client';
 
 export function AppHeader({ me }: { me: MeDto }) {
   const router = useRouter();
+  const pathname = usePathname() ?? '';
   const [loggingOut, setLoggingOut] = useState(false);
 
   async function handleLogout() {
@@ -17,40 +18,75 @@ export function AppHeader({ me }: { me: MeDto }) {
     router.replace('/login');
   }
 
+  const navItems = [
+    {
+      href: '/tickets',
+      label: 'Hộp thư',
+      active: pathname === '/tickets' || pathname.startsWith('/tickets/'),
+    },
+    {
+      href: '/knowledge',
+      label: 'Kho chính sách',
+      active: pathname.startsWith('/knowledge'),
+    },
+    {
+      href: '/audit',
+      label: 'Audit',
+      active: pathname.startsWith('/audit'),
+    },
+    ...(me.role === 'ADMIN'
+      ? [
+        {
+          href: '/metrics',
+          label: 'Metrics',
+          active: pathname.startsWith('/metrics'),
+        },
+      ]
+      : []),
+  ];
+
   return (
     <header className="header-bar">
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-        <Link href="/tickets" style={{ fontWeight: 700, textDecoration: 'none', color: 'inherit' }}>
-          SupportDesk AI
-        </Link>
-        <span className="badge">{me.workspace.code}</span>
-        <Link href="/tickets" style={{ fontSize: '0.9rem' }}>
-          Hộp thư
-        </Link>
-        <Link href="/knowledge" style={{ fontSize: '0.9rem' }}>
-          Kho chính sách
-        </Link>
-        <Link href="/audit" style={{ fontSize: '0.9rem' }}>
-          Audit
-        </Link>
-        {me.role === 'ADMIN' ? (
-          <Link href="/metrics" style={{ fontSize: '0.9rem' }}>
-            Metrics
-          </Link>
-        ) : null}
-        <span style={{ fontSize: '0.9rem', color: 'var(--muted)' }}>
-          {me.user.displayName} ({me.role})
-        </span>
-      </div>
-      <button
-        type="button"
-        className="btn"
-        onClick={() => void handleLogout()}
-        disabled={loggingOut}
-      >
-        {loggingOut ? 'Đang đăng xuất...' : 'Đăng xuất'}
-      </button>
-    </header>
-  );
-}
+            <div className="header-inner">
+              <div className="header-left">
+                <Link href="/tickets" className="brand-link">
+                  <span className="brand-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                      <path d="M4 6h16v10H7l-3 3V6z" strokeLinejoin="round" />
+                    </svg>
+                  </span>
+                  <span>SupportDesk AI</span>
+                </Link>
+                <span className="badge badge-primary">{me.workspace.code}</span>
+                <nav className="nav-links" aria-label="Điều hướng chính">
+                  {navItems.map((item) => (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      aria-current={item.active ? 'page' : undefined}
+                      className={item.active ? 'nav-link nav-link-active' : 'nav-link'}
+                    >
+                      {item.label}
+                    </Link>
+                  ))}
+                </nav>
+              </div>
 
+              <div className="header-right">
+                <span className="user-chip">
+                  <strong>{me.user.displayName}</strong>
+                  <span style={{ color: 'var(--muted-soft)' }}>({me.role})</span>
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => void handleLogout()}
+                  disabled={loggingOut}
+                >
+                  {loggingOut ? 'Đang đăng xuất...' : 'Đăng xuất'}
+                </button>
+              </div>
+            </div>
+          </header>
+        );
+}

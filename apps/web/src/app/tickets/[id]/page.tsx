@@ -1003,25 +1003,16 @@ export default function TicketDetailPage() {
 
       {selectedCitation ? (
         <div
+          className="modal-backdrop"
           role="dialog"
           aria-modal="true"
           aria-label="Xem trước nguồn trích dẫn"
           onClick={closeCitationModal}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.5)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '1rem',
-            zIndex: 50,
-          }}
         >
           <div
-            className="card"
+            className="modal-panel"
             onClick={(e) => e.stopPropagation()}
-            style={{ maxWidth: '640px', width: '100%', maxHeight: '85vh', overflowY: 'auto' }}
+            style={{ maxWidth: '640px' }}
           >
             <div
               style={{
@@ -1030,39 +1021,35 @@ export default function TicketDetailPage() {
                 alignItems: 'center',
                 gap: '0.5rem',
                 marginBottom: '0.75rem',
+                borderBottom: '1px solid var(--border)',
+                paddingBottom: '0.65rem',
               }}
             >
-              <h3 style={{ margin: 0, fontSize: '1.05rem' }}>
+              <h3 className="section-title" style={{ margin: 0 }}>
                 {selectedCitation.documentTitle} · v{selectedCitation.versionNo}
               </h3>
               <button
                 type="button"
-                className="btn"
+                className="btn btn-sm"
                 autoFocus
                 onClick={closeCitationModal}
               >
                 Đóng
               </button>
             </div>
-            <div style={{ fontSize: '0.84rem', color: 'var(--muted)', marginBottom: '0.6rem' }}>
+            <div style={{ fontSize: '0.84rem', color: 'var(--muted)', marginBottom: '0.65rem' }}>
               {selectedCitation.page !== null ? `Trang ${selectedCitation.page} · ` : ''}
               {selectedCitation.section ? `Mục: ${selectedCitation.section}` : 'Không có mục'}
             </div>
             <div
-              style={{
-                background: '#fef9c3',
-                border: '1px solid #fde047',
-                borderRadius: '6px',
-                padding: '0.6rem',
-                marginBottom: '0.75rem',
-                fontSize: '0.88rem',
-              }}
+              className="alert alert-warn"
+              style={{ marginBottom: '0.8rem', fontSize: '0.88rem' }}
             >
               <strong>Trích dẫn hỗ trợ:</strong> “{selectedCitation.supportingQuote}”
             </div>
             <div style={{ fontSize: '0.86rem', whiteSpace: 'pre-wrap' }}>
               <strong>Nội dung chunk nguồn:</strong>
-              <div style={{ marginTop: '0.35rem', padding: '0.6rem', background: '#f8fafc', borderRadius: '6px' }}>
+              <div className="card-subtle" style={{ marginTop: '0.35rem' }}>
                 {selectedCitation.chunkText}
               </div>
             </div>
